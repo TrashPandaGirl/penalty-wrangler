@@ -11,6 +11,17 @@ Goal: put the empty lower half of each team panel to work and cut one tap per pe
 - [x] Top bar keeps P/J, tabs, Undo, Period 2/End Game — Period 2/End Game now asks for confirmation
 - [x] Verify in browser at iPad landscape (1180×820) and portrait (820×1180): log, edit, undo, next jam, jam report, Jams tab, period confirm
 
+# Halftime report + colours + .gitignore (2026-11-28)
+
+- [x] .gitignore (node_modules/, .DS_Store); untrack node_modules (stays on disk)
+- [x] Penalty levels by weight, not just hue: 4 yellow tint · 5 orange tint + heavy border · 6 solid red · 7 faded FOUL OUT
+- [x] "Period 2 →" becomes "End Period 1": no confirm, opens a reversible halftime screen (persisted)
+- [x] End Period 1 finalises the current jam (auto end) if it has data, like Next Jam
+- [x] Halftime screen: tabs Skaters | Jams; "← Period 1" to go back; full-width "Start Period 2 →" where Next Jam sits
+- [x] Shared SkaterBreakdown (per-skater cards: count, codes with P/J) used by halftime and the review's By Skater
+- [x] Foul-out watch row at halftime: skaters at 4+ per team, highest first, in their level colours
+- [x] Verify: halftime counts, back to P1, start P2, reload at halftime, review By Skater unchanged in content
+
 # Audit Mediums — report + Jams tab (2026-11-28)
 
 - [x] Extract `SkaterGrid` — tiles with (number, count, warning ramp, FO, this-jam dot) — used by the roster board and the Jams-tab add sheet
