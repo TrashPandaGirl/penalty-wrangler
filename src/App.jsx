@@ -63,16 +63,21 @@ const C = {
     danger:"#dc2626",
 };
 
-// Penalty escalation. Each step gets heavier (tint → tint + heavy border → solid → faded),
-// so 4/5/6 read apart by weight, not only by hue. fg = text on the fill (all ≥ 4.8:1);
-// ink = the level's colour as text on a white surface.
+// Penalty count colours, matched to CRG Scoreboard's LineupTracking: 5 yellow, 6 orange,
+// 7 red (foul out). 4 keeps the neutral fill with a yellow outline ("one away from yellow").
+// Dark text on yellow/orange (13.6:1, 7.7:1); white on red (4.9:1; LineupTracking's black
+// on red is only 3.6:1).
+const LT_YELLOW = "#e8e84c";
 const PENALTY_LEVELS = {
-    4: { border:"#ca8a04", fill:"#fef9c3", fg:"#854d0e", ink:"#854d0e", heavy:false },
-    5: { border:"#ea580c", fill:"#ffedd5", fg:"#9a3412", ink:"#9a3412", heavy:true  },
-    6: { border:"#dc2626", fill:"#dc2626", fg:"#ffffff", ink:"#b91c1c", heavy:true  },
-    7: { border:"#b91c1c", fill:"#fee2e2", fg:"#b91c1c", ink:"#b91c1c", heavy:true  },
+    4: { fill:null,      fg:"#111827", outline:LT_YELLOW },
+    5: { fill:LT_YELLOW, fg:"#111827" },
+    6: { fill:"#f0963a", fg:"#111827" },
+    7: { fill:"#d53022", fg:"#ffffff" },
 };
 const penaltyLevel = count => count>=4 ? PENALTY_LEVELS[Math.min(count,7)] : null;
+// background / 3px outline for any surface that shows a level
+const levelFill = (lvl, neutral) => lvl?.fill || neutral;
+const levelEdge = (lvl, px=3) => lvl?.outline ? `inset 0 0 0 ${px}px ${lvl.outline}` : undefined;
 
 const btn = (extra={}) => ({
     border:"none", cursor:"pointer", fontFamily:"inherit", fontWeight:700,
@@ -209,12 +214,10 @@ function SkaterGrid({ roster, counts, fouledOut, marked, color, onTap }) {
                 return (
                     <button key={num} disabled={fo} onClick={()=>onTap(num)}
                             style={{ ...btn(), position:"relative", minHeight:68, padding:"10px 4px", display:"flex", flexDirection:"column", alignItems:"center", justifyContent:"center", gap:4,
-                                background:lvl?lvl.fill:C.surfaceHigh, border:`2px solid ${lvl?lvl.border:C.border}`,
-                                boxShadow:lvl?.heavy?`inset 0 0 0 1px ${lvl.border}`:undefined,
-                                color:lvl?.fg==="#ffffff"?"#ffffff":C.textPrimary,
-                                opacity:fo?0.35:1, cursor:fo?"not-allowed":"pointer" }}>
+                                background:levelFill(lvl, C.surfaceHigh), border:`2px solid ${lvl?.fill || lvl?.outline || C.border}`,
+                                boxShadow:levelEdge(lvl, 2), color:lvl?lvl.fg:C.textPrimary, cursor:fo?"not-allowed":"pointer" }}>
                         <span style={{ fontSize:22, fontWeight:900, lineHeight:1 }}>{num}</span>
-                        <span style={{ fontSize:12, fontWeight:800, lineHeight:1, minHeight:12, color:lvl?lvl.fg:C.textSecondary }}>
+                        <span style={{ fontSize:12, fontWeight:800, lineHeight:1, minHeight:12, color:lvl?.fill?lvl.fg:C.textSecondary }}>
                             {fo?"FOUL OUT":count>0?`${count} pen`:""}
                         </span>
                         {/* white ring keeps the dot visible on a solid red tile */}
@@ -868,7 +871,7 @@ function SkaterBreakdown({ jams, teams, showWatch=false }) {
                                     {watch.map(s => {
                                         const n = bySkater[s].length, lvl = penaltyLevel(n);
                                         return (
-                                            <span key={s} style={{ display:"flex", alignItems:"baseline", gap:8, padding:"8px 12px", borderRadius:8, background:lvl.fill, border:`2px solid ${lvl.border}`, boxShadow:lvl.heavy?`inset 0 0 0 1px ${lvl.border}`:undefined, color:lvl.fg }}>
+                                            <span key={s} style={{ display:"flex", alignItems:"baseline", gap:8, padding:"8px 12px", borderRadius:8, background:levelFill(lvl, C.surfaceHigh), border:`2px solid ${lvl?.fill || lvl?.outline || C.border}`, boxShadow:levelEdge(lvl, 1), color:lvl?lvl.fg:C.textPrimary }}>
                                                 <span style={{ fontSize:18, fontWeight:900 }}>#{s}</span>
                                                 <span style={{ fontSize:13, fontWeight:800 }}>{n>=7?"FOUL OUT":`${n} pen`}</span>
                                             </span>
@@ -882,13 +885,13 @@ function SkaterBreakdown({ jams, teams, showWatch=false }) {
                         {skaters.map(s => {
                             const pens = bySkater[s], n = pens.length, lvl = penaltyLevel(n);
                             return (
-                                <div key={s} style={{ background:C.surface, border:`1px solid ${lvl?lvl.border:C.border}`, borderLeft:`4px solid ${lvl?lvl.border:C.border}`, borderRadius:10, padding:"10px 14px" }}>
+                                <div key={s} style={{ background:C.surface, border:`1px solid ${C.border}`, borderLeft:`6px solid ${lvl?.fill || lvl?.outline || C.border}`, borderRadius:10, padding:"10px 14px" }}>
                                     <div style={{ display:"flex", justifyContent:"space-between", alignItems:"center", marginBottom:6 }}>
                                         <div style={{ display:"flex", gap:8, alignItems:"center" }}>
                                             <span style={{ fontSize:20, fontWeight:900, color:tc }}>#{s}</span>
-                                            {n>=7 && <span style={{ fontSize:11, fontWeight:800, color:lvl.ink, background:lvl.fill, borderRadius:4, padding:"2px 6px" }}>FOUL OUT</span>}
+                                            {n>=7 && <span style={{ fontSize:11, fontWeight:800, color:lvl.fg, background:lvl.fill, borderRadius:4, padding:"2px 6px" }}>FOUL OUT</span>}
                                         </div>
-                                        <span style={{ fontSize:26, fontWeight:900, color:lvl?lvl.ink:C.textPrimary, fontVariantNumeric:"tabular-nums" }}>{n}</span>
+                                        <span style={{ fontSize:24, fontWeight:900, fontVariantNumeric:"tabular-nums", minWidth:44, textAlign:"center", padding:"2px 8px", borderRadius:6, background:levelFill(lvl, "transparent"), boxShadow:levelEdge(lvl), color:lvl?lvl.fg:C.textPrimary }}>{n}</span>
                                     </div>
                                     <div style={{ display:"flex", flexWrap:"wrap", gap:5 }}>
                                         {pens.map((p,i)=>(
