@@ -1,0 +1,13 @@
+{
+  "command": "ux-discover --frame",
+  "timestamp": "2026-11-28T00:00:00Z",
+  "source": "stated by the user in chat",
+  "audience": "Experienced WFTDA NSOs (penalty wranglers) working a live game on an iPad. They know the rules, codes and jam flow.",
+  "outcome": "A complete, correct penalty / lead / jam-end record with minimal taps and no lost data.",
+  "constraints": [
+    "No onboarding text, captions or explanatory hints; no extra pop-ups. Experts read state from layout and colour.",
+    "Confirmations only where data would otherwise be lost.",
+    "Defaults that match the common case are correct, not 'assumptions' to flag: e.g. ending a jam where a team holds lead (not lost) defaults to Called Off; otherwise 2 Min."
+  ],
+  "open_idea": "A possible separate beginners mode could carry hints. Not in scope now."
+}

@@ -19,7 +19,27 @@ const PENALTY_CODES = [
 ];
 
 const alphanumSort = (a, b) => a.toString().localeCompare(b.toString());
+// "7" and "007" are different skater numbers, so de-duplicate on the exact string
+const parseRoster = raw => [...new Set(raw.split(/[\n,]+/).map(s=>s.trim()).filter(Boolean))].sort(alphanumSort);
 const SCREEN = { SETUP: "setup", GAME: "game", REVIEW: "review" };
+
+// ── Persistence: the game survives a Safari reload / the web app being killed ──
+const KEY = name => `penalty-wrangler:${name}`;
+const LIVE_KEYS = ["teams","period","jam","jams","exported"].map(KEY);   // per-game: cleared on Start Game and End Game
+const ALL_KEYS  = [...LIVE_KEYS, ...["screen","gameData","finalJams","finalTeams"].map(KEY)];
+const clearKeys = keys => keys.forEach(k => { try { localStorage.removeItem(k); } catch { /* storage unavailable */ } });
+
+// useState that is mirrored to localStorage; falls back to `initial` when nothing (or garbage) is stored
+const usePersisted = (key, initial) => {
+    const [value, setValue] = useState(() => {
+        try { const raw = localStorage.getItem(key); return raw!=null ? JSON.parse(raw) : initial; }
+        catch { return initial; }
+    });
+    useEffect(() => {
+        try { localStorage.setItem(key, JSON.stringify(value)); } catch { /* storage full or unavailable */ }
+    }, [key, value]);
+    return [value, setValue];
+};
 
 const emptyJam = () => ({
     lead: { teamA: false, teamB: false },
@@ -38,10 +58,11 @@ const lostColor = tc => blendHex(tc, "#374151", 0.55);
 
 const C = {
     bg:"#f0f2f5", surface:"#ffffff", surfaceHigh:"#e8eaed", surfaceMid:"#f5f6f8",
-    border:"#d1d5db", accent:"#d97706", accentDim:"#fbbf24",
+    border:"#d1d5db", accent:"#b45309",   // white on accent 5.0:1
     textPrimary:"#111827", textSecondary:"#6b7280",
-    danger:"#dc2626", foulout:"#dc2626",
-    warn0:"#ca8a04", warn1:"#b45309", warn2:"#ea580c",
+    danger:"#dc2626", foulout:"#b91c1c",
+    // 4 / 5 / 6 penalties; each ≥ 4.5:1 on its own 8% tint
+    warn0:"#854d0e", warn1:"#b45309", warn2:"#c2410c",
 };
 
 const btn = (extra={}) => ({
@@ -80,7 +101,6 @@ function SetupScreen({ onStart }) {
     const [teamARosterRaw, setTeamARosterRaw] = useState("");
     const [teamBRosterRaw, setTeamBRosterRaw] = useState("");
 
-    const parseRoster = raw => raw.split(/[\n,]+/).map(s=>s.trim()).filter(Boolean).sort(alphanumSort);
     const rosterA = parseRoster(teamARosterRaw);
     const rosterB = parseRoster(teamBRosterRaw);
     const canStart = teamAName.trim() && teamBName.trim() && rosterA.length>0 && rosterB.length>0;
@@ -89,7 +109,7 @@ function SetupScreen({ onStart }) {
 
     return (
         <div style={{ minHeight:"100vh", background:C.bg, display:"flex", flexDirection:"column", alignItems:"center", paddingBottom:40 }}>
-            <div style={{ width:"100%", background:C.surface, borderBottom:`1px solid ${C.border}`, padding:"16px 32px", marginBottom:32 }}>
+            <div style={{ width:"100%", background:C.surface, borderBottom:`1px solid ${C.border}`, padding:"calc(16px + env(safe-area-inset-top)) 32px 16px", marginBottom:32 }}>
                 <div style={{ fontSize:11, color:C.accent, fontWeight:800, letterSpacing:"0.2em", textTransform:"uppercase", marginBottom:2 }}>WFTDA</div>
                 <div style={{ fontSize:24, fontWeight:900, color:C.textPrimary }}>Penalty Wrangler <span style={{ color:C.textSecondary, fontWeight:400, fontSize:14 }}>· Game Setup</span></div>
             </div>
@@ -124,184 +144,144 @@ function SetupScreen({ onStart }) {
 }
 
 // ════════════════════════════════════════════════════════════════════════════
-// CODE GRID
+// CODE GRID + CODE SHEET — the one way to pick or change a penalty code
 // ════════════════════════════════════════════════════════════════════════════
-function CodeGrid({ currentCode, onSelect, cols=5 }) {
+function CodeGrid({ currentCode, onSelect }) {
     return (
-        <div style={{ display:"grid", gridTemplateColumns:`repeat(${cols}, 1fr)`, gap:5 }}>
-            {PENALTY_CODES.map(({ code, label }) => (
-                <button key={code}
-                        style={{ ...btn(), background:currentCode===code?C.accent:C.surfaceHigh, color:currentCode===code?"#fff":C.textPrimary, border:`1px solid ${currentCode===code?C.accent:C.border}`, padding:"6px 4px", display:"flex", flexDirection:"column", alignItems:"center", gap:2 }}
-                        onClick={()=>onSelect(code)}>
-                    <span style={{ fontSize:14, fontWeight:900 }}>{code}</span>
-                    <span style={{ fontSize:8, color:currentCode===code?"rgba(255,255,255,0.75)":C.textSecondary, lineHeight:1.2, textAlign:"center" }}>{label}</span>
-                </button>
-            ))}
+        <div style={{ display:"grid", gridTemplateColumns:"repeat(5, 1fr)", gap:8 }}>
+            {PENALTY_CODES.map(({ code, label }) => {
+                const active = currentCode===code;
+                return (
+                    <button key={code}
+                            style={{ ...btn(), background:active?C.accent:C.surfaceHigh, color:active?"#fff":C.textPrimary, border:`1px solid ${active?C.accent:C.border}`, padding:"12px 4px", minHeight:64, display:"flex", flexDirection:"column", alignItems:"center", justifyContent:"center", gap:4 }}
+                            onClick={()=>onSelect(code)}>
+                        <span style={{ fontSize:24, fontWeight:900, lineHeight:1 }}>{code}</span>
+                        <span style={{ fontSize:11, color:active?"rgba(255,255,255,0.8)":C.textSecondary, lineHeight:1.2, textAlign:"center" }}>{label}</span>
+                    </button>
+                );
+            })}
         </div>
     );
 }
 
-// ════════════════════════════════════════════════════════════════════════════
-// PENALTY PANEL
-// ════════════════════════════════════════════════════════════════════════════
-function PenaltyPanel({ teamKey, team, penaltyCount, fouledOut, onLog, onCancel }) {
-    const [selectedSkater, setSelectedSkater] = useState(null);
-    const color = team.color;
-    const tc = penaltyCount[teamKey]||{};
-
+// Opened from a roster tile (new penalty) or from an existing penalty (edit: currentCode set)
+function CodeSheet({ team, skater, count, currentCode, onSelect, onRemove, onCancel }) {
+    const isEdit = currentCode!=null;
+    const sub = isEdit ? "Change code" : count===0 ? "First penalty" : `${count} so far`;
     return (
-        <div style={{ position:"fixed", inset:0, background:"rgba(0,0,0,0.5)", display:"flex", alignItems:"flex-end", zIndex:100 }}>
-            <div style={{ width:"100%", height:"70%", background:C.surface, borderRadius:"20px 20px 0 0", display:"flex", overflow:"hidden" }}>
-                <div style={{ flex:1.3, borderRight:`1px solid ${C.border}`, padding:"18px 16px 24px", overflowY:"auto" }}>
-                    <div style={{ display:"flex", justifyContent:"space-between", alignItems:"flex-start", marginBottom:14 }}>
-                        <div>
-                            <div style={{ fontSize:11, color:C.textSecondary, textTransform:"uppercase", letterSpacing:"0.1em" }}>Penalty for</div>
-                            <div style={{ fontSize:16, fontWeight:900, color, marginTop:2 }}>{team.name}</div>
-                            {selectedSkater && <div style={{ fontSize:20, fontWeight:900, color, marginTop:2 }}>#{selectedSkater}</div>}
-                        </div>
-                        <button onClick={onCancel} style={{ ...btn(), background:C.surfaceHigh, color:C.textSecondary, padding:"6px 14px", fontSize:13 }}>Cancel</button>
+        <div onClick={onCancel} style={{ position:"fixed", inset:0, background:"rgba(0,0,0,0.5)", display:"flex", alignItems:"flex-end", zIndex:100 }}>
+            <div onClick={e=>e.stopPropagation()} style={{ width:"100%", background:C.surface, borderRadius:"20px 20px 0 0", borderTop:`4px solid ${team.color}`, padding:"16px 20px calc(24px + env(safe-area-inset-bottom))", boxSizing:"border-box" }}>
+                <div style={{ display:"flex", justifyContent:"space-between", alignItems:"center", marginBottom:16 }}>
+                    <div style={{ display:"flex", alignItems:"baseline", gap:12 }}>
+                        <span style={{ fontSize:32, fontWeight:900, color:team.color, lineHeight:1 }}>#{skater}</span>
+                        <span style={{ fontSize:14, fontWeight:700, color:C.textPrimary }}>{team.name}</span>
+                        <span style={{ fontSize:14, color:C.textSecondary }}>· {sub}</span>
                     </div>
-                    <div style={{ display:"grid", gridTemplateColumns:"repeat(5, 1fr)", gap:6 }}>
-                        {team.roster.map(num => {
-                            const count = tc[num]||0;
-                            const fo = fouledOut[teamKey]?.[num];
-                            const selected = selectedSkater===num;
-                            const borderCol = penaltyBorderColor(count);
-                            const textCol = count>=1 && count<4 ? C.accentDim : borderCol;
-                            return (
-                                <button key={num}
-                                        style={{ ...btn(), background:selected?color:C.surfaceHigh, border:`2px solid ${selected?color:borderCol}`, color:selected?"#fff":C.textPrimary, padding:"10px 4px", display:"flex", flexDirection:"column", alignItems:"center", gap:2, opacity:fo?0.35:1 }}
-                                        onClick={()=>!fo&&setSelectedSkater(selected?null:num)}>
-                                    <span style={{ fontSize:15, fontWeight:900 }}>{num}</span>
-                                    {count>0 && <span style={{ fontSize:9, fontWeight:700, color:selected?"rgba(0,0,0,0.5)":textCol }}>{fo?"FO":`${count}p`}</span>}
-                                </button>
-                            );
-                        })}
+                    <div style={{ display:"flex", gap:8 }}>
+                        {isEdit && onRemove && (
+                            <button onClick={onRemove} style={{ ...btn(), background:"none", color:C.danger, border:`1px solid ${C.danger}`, padding:"12px 20px", fontSize:15 }}>Remove</button>
+                        )}
+                        <button onClick={onCancel} style={{ ...btn(), background:C.surfaceHigh, color:C.textSecondary, padding:"12px 20px", fontSize:15 }}>Cancel</button>
                     </div>
                 </div>
-                <div style={{ flex:1, padding:"18px 16px 24px", overflowY:"auto", background:C.surfaceMid }}>
-                    <div style={{ fontSize:13, fontWeight:800, color:selectedSkater?C.textPrimary:C.textSecondary, marginBottom:14 }}>
-                        {selectedSkater?"Select Code":"← Pick skater first"}
-                    </div>
-                    <div style={{ opacity:selectedSkater?1:0.35, pointerEvents:selectedSkater?"auto":"none" }}>
-                        <CodeGrid currentCode={null} onSelect={code=>{ if(selectedSkater) onLog(selectedSkater,teamKey,code); }} cols={2} />
-                    </div>
-                </div>
+                <CodeGrid currentCode={currentCode} onSelect={onSelect} />
             </div>
         </div>
     );
 }
 
 // ════════════════════════════════════════════════════════════════════════════
-// JAM REPORT OVERLAY
+// SKATER GRID — roster tiles with penalty count + 4/5/6/7 warning; used on the
+// wrangle screen and in the Jams-tab add sheet
 // ════════════════════════════════════════════════════════════════════════════
-function JamReport({ period, jam, jamData, teams, onDismiss }) {
-    const [remaining, setRemaining] = useState(20);
-    useEffect(() => {
-        const iv = setInterval(()=>setRemaining(r=>{ if(r<=1){clearInterval(iv);onDismiss();return 0;} return r-1; }),1000);
-        return ()=>clearInterval(iv);
-    }, [onDismiss]);
+function SkaterGrid({ roster, counts, fouledOut, marked, color, onTap }) {
+    return (
+        <div style={{ display:"grid", gridTemplateColumns:"repeat(auto-fill, minmax(84px, 1fr))", gap:8 }}>
+            {roster.map(num => {
+                const count = counts[num]||0;
+                const fo = !!fouledOut[num];
+                const warn = count>=4;
+                const warnCol = penaltyBorderColor(count);
+                return (
+                    <button key={num} disabled={fo} onClick={()=>onTap(num)}
+                            style={{ ...btn(), position:"relative", minHeight:68, padding:"10px 4px", display:"flex", flexDirection:"column", alignItems:"center", justifyContent:"center", gap:4,
+                                background:warn?`${warnCol}14`:C.surfaceHigh, border:`2px solid ${warn?warnCol:C.border}`, color:C.textPrimary,
+                                opacity:fo?0.35:1, cursor:fo?"not-allowed":"pointer" }}>
+                        <span style={{ fontSize:22, fontWeight:900, lineHeight:1 }}>{num}</span>
+                        <span style={{ fontSize:12, fontWeight:800, lineHeight:1, minHeight:12, color:warn?warnCol:C.textSecondary }}>
+                            {fo?"FOUL OUT":count>0?`${count} pen`:""}
+                        </span>
+                        {marked.has(num) && <span style={{ position:"absolute", top:6, right:6, width:9, height:9, borderRadius:5, background:color }} />}
+                    </button>
+                );
+            })}
+        </div>
+    );
+}
 
-    const teamColor = k => k==="teamA"?teams.teamA.color:teams.teamB.color;
-    const teamName  = k => k==="teamA"?teams.teamA.name:teams.teamB.name;
-    const pct = (remaining/20)*100;
-    const jamEndLabel = jamData.jamEnd==="lead"?"Called Off":jamData.jamEnd==="2min"?"2 Minutes":jamData.jamEnd==="injury"?"Injury":null;
+// ════════════════════════════════════════════════════════════════════════════
+// JAM REPORT — compact, non-blocking card above the This-Jam strips
+// ════════════════════════════════════════════════════════════════════════════
+const REPORT_SECONDS = 20;
+
+function JamReport({ period, jam, jamData, teams, onDismiss }) {
+    const [remaining, setRemaining] = useState(REPORT_SECONDS);
+    useEffect(() => {
+        const iv = setInterval(()=>setRemaining(r=>Math.max(0, r-1)), 1000);
+        return ()=>clearInterval(iv);
+    }, []);
+    // dismiss from an effect, not inside the state updater (that updates the parent mid-render)
+    useEffect(() => { if (remaining===0) onDismiss(); }, [remaining, onDismiss]);
+
+    const endLabel = jamData.jamEnd==="2min"?"2 Min":jamData.jamEnd==="injury"?"Injury":null; // "Called off" sits on the lead badge
+    const pill = (label, col) => (
+        <span key={label} style={{ fontSize:12, fontWeight:800, color:col, background:`${col}18`, border:`1px solid ${col}`, borderRadius:6, padding:"3px 8px" }}>{label}</span>
+    );
 
     return (
-        <div style={{ position:"fixed", inset:0, background:"rgba(0,0,0,0.5)", display:"flex", alignItems:"center", justifyContent:"center", zIndex:200, padding:32 }}>
-            <div style={{ width:"100%", maxWidth:700, background:C.surface, borderRadius:20, overflow:"hidden", border:`1px solid ${C.border}`, boxShadow:"0 20px 60px rgba(0,0,0,0.15)" }}>
-                <div style={{ height:4, background:C.surfaceHigh }}>
-                    <div style={{ height:"100%", width:`${pct}%`, background:C.accent, transition:"width 1s linear" }} />
+        // bottom offset leaves the This-Jam strips visible; pointerEvents:none keeps the board tappable around the card
+        <div style={{ position:"absolute", left:0, right:0, bottom:68, display:"flex", justifyContent:"center", padding:"0 12px", pointerEvents:"none", zIndex:50 }}>
+            <div style={{ pointerEvents:"auto", width:"100%", maxWidth:760, background:C.surface, borderRadius:14, border:`1px solid ${C.border}`, boxShadow:"0 8px 30px rgba(0,0,0,0.18)", overflow:"hidden" }}>
+                <div style={{ height:3, background:C.surfaceHigh }}>
+                    <div style={{ height:"100%", width:`${(remaining/REPORT_SECONDS)*100}%`, background:C.accent, transition:"width 1s linear" }} />
                 </div>
-                <div style={{ padding:"20px 24px 24px" }}>
-                    <div style={{ display:"flex", justifyContent:"space-between", alignItems:"flex-start", marginBottom:16 }}>
-                        <div>
-                            <div style={{ fontSize:11, color:C.textSecondary, textTransform:"uppercase", letterSpacing:"0.15em" }}>Jam Report</div>
-                            <div style={{ fontSize:30, fontWeight:900, color:C.textPrimary, lineHeight:1 }}>P{period} · <span style={{ color:C.accent }}>J{jam}</span></div>
-                        </div>
-                        <button onClick={onDismiss} style={{ ...btn(), background:C.surfaceHigh, color:C.textSecondary, padding:"8px 16px", fontSize:13 }}>Dismiss · {remaining}s</button>
+                <div style={{ padding:"10px 14px 12px", display:"flex", flexDirection:"column", gap:10 }}>
+                    <div style={{ display:"flex", alignItems:"center", gap:10 }}>
+                        <span style={{ fontSize:20, fontWeight:900, color:C.textPrimary }}>P{period} · J{jam}</span>
+                        {endLabel && pill(endLabel, C.textSecondary)}
+                        <div style={{ flex:1 }} />
+                        <button onClick={onDismiss} style={{ ...btn(), minHeight:44, padding:"0 16px", fontSize:13, background:C.surfaceHigh, color:C.textSecondary }}>Dismiss · {remaining}s</button>
                     </div>
-                    <div style={{ display:"grid", gridTemplateColumns:"1fr 1fr", gap:8, marginBottom:12 }}>
+                    <div style={{ display:"grid", gridTemplateColumns:"1fr 1fr", gap:12 }}>
                         {["teamA","teamB"].map(tk => {
-                            const tc = teamColor(tk);
-                            const lc = lostColor(tc);
-                            const hasLead = jamData.lead?.[tk];
-                            const hasLost = jamData.lost?.[tk];
-                            const hasSP   = jamData.starPass?.[tk];
-                            const calledOff = hasLead && jamData.jamEnd==="lead";
-                            const align = tk==="teamA"?"left":"right";
+                            const tc = teams[tk].color;
+                            const pens = jamData.penalties.filter(p=>p.team===tk);
+                            const calledOff = jamData.lead?.[tk] && jamData.jamEnd==="lead";
+                            const badges = [
+                                jamData.lead?.[tk] && pill(calledOff?"Called off":"Lead", tc),
+                                jamData.lost?.[tk] && pill("Lost", lostColor(tc)),
+                                jamData.starPass?.[tk] && pill("★ SP", tc),
+                            ].filter(Boolean);
                             return (
-                                <div key={tk} style={{ display:"flex", flexDirection:"column", gap:5 }}>
-                                    {hasLead && (
-                                        <div style={{ background:`${tc}18`, border:`1px solid ${tc}`, borderRadius:8, padding:"6px 12px", textAlign:align }}>
-                                            <div style={{ fontSize:10, color:C.textSecondary, textTransform:"uppercase", letterSpacing:"0.1em" }}>{calledOff?"Lead · Called Off by":"Lead"}</div>
-                                            <div style={{ fontSize:14, fontWeight:800, color:tc }}>{teamName(tk)}</div>
-                                        </div>
-                                    )}
-                                    {hasLost && !(hasLead && calledOff) && (
-                                        <div style={{ background:`${lc}28`, border:`1px solid ${lc}`, borderRadius:8, padding:"6px 12px", textAlign:align }}>
-                                            <div style={{ fontSize:10, color:C.textSecondary, textTransform:"uppercase", letterSpacing:"0.1em" }}>Lost Lead</div>
-                                            <div style={{ fontSize:14, fontWeight:800, color:lc }}>{teamName(tk)}</div>
-                                        </div>
-                                    )}
-                                    {hasSP && (
-                                        <div style={{ background:`${tc}18`, border:`1px solid ${tc}`, borderRadius:8, padding:"6px 12px", textAlign:align }}>
-                                            <div style={{ fontSize:10, color:C.textSecondary, textTransform:"uppercase", letterSpacing:"0.1em" }}>Star Pass</div>
-                                            <div style={{ fontSize:14, fontWeight:800, color:tc }}>{teamName(tk)}</div>
-                                        </div>
-                                    )}
-                                    {!hasLead && !hasLost && !hasSP && (
-                                        <div style={{ background:C.surfaceHigh, border:`1px solid ${C.border}`, borderRadius:8, padding:"6px 12px", textAlign:align }}>
-                                            <div style={{ fontSize:10, color:C.textSecondary, textTransform:"uppercase", letterSpacing:"0.1em" }}>{teamName(tk)}</div>
-                                            <div style={{ fontSize:13, fontWeight:700, color:C.textSecondary }}>—</div>
-                                        </div>
-                                    )}
+                                <div key={tk} style={{ display:"flex", flexDirection:"column", gap:6 }}>
+                                    <div style={{ display:"flex", alignItems:"center", gap:6, flexWrap:"wrap", minHeight:24 }}>
+                                        <span style={{ fontSize:13, fontWeight:900, color:tc }}>{teams[tk].name}</span>
+                                        {badges}
+                                    </div>
+                                    <div style={{ display:"flex", gap:6, flexWrap:"wrap" }}>
+                                        {pens.length===0
+                                            ? <span style={{ fontSize:13, color:C.textSecondary }}>—</span>
+                                            : pens.map((p,i)=>(
+                                                <span key={i} style={{ display:"flex", alignItems:"center", gap:6, padding:"6px 10px", background:C.surfaceHigh, border:`1px solid ${C.border}`, borderLeft:`4px solid ${tc}`, borderRadius:8 }}>
+                                                    <span style={{ fontSize:15, fontWeight:900, color:tc }}>#{p.skater}</span>
+                                                    <span style={{ fontSize:15, fontWeight:900, color:C.textPrimary }}>{p.code}</span>
+                                                </span>
+                                            ))}
+                                    </div>
                                 </div>
                             );
                         })}
                     </div>
-                    {jamEndLabel && jamData.jamEnd!=="lead" && (
-                        <div style={{ display:"flex", justifyContent:"center", marginBottom:12 }}>
-                            <div style={{ background:C.surfaceHigh, border:`1px solid ${C.border}`, borderRadius:8, padding:"8px 24px", textAlign:"center" }}>
-                                <div style={{ fontSize:10, color:C.textSecondary, textTransform:"uppercase", letterSpacing:"0.1em" }}>End</div>
-                                <div style={{ fontSize:16, fontWeight:800, color:C.textPrimary }}>{jamEndLabel}</div>
-                            </div>
-                        </div>
-                    )}
-                    {jamData.penalties.length>0 && (
-                        <div>
-                            <div style={{ fontSize:11, color:C.textSecondary, textTransform:"uppercase", letterSpacing:"0.1em", marginBottom:8 }}>
-                                {jamData.penalties.length} {jamData.penalties.length===1?"Penalty":"Penalties"}
-                            </div>
-                            <div style={{ display:"grid", gridTemplateColumns:"1fr 1fr", gap:8 }}>
-                                {["teamA","teamB"].map(tk => {
-                                    const tc = teamColor(tk);
-                                    const tPens = jamData.penalties.filter(p=>p.team===tk);
-                                    return (
-                                        <div key={tk}>
-                                            <div style={{ fontSize:10, color:tc, fontWeight:800, textTransform:"uppercase", letterSpacing:"0.1em", marginBottom:5 }}>
-                                                {teamName(tk)} {tPens.length>0?`· ${tPens.length}`:"· clean"}
-                                            </div>
-                                            {tPens.length===0
-                                                ? <div style={{ fontSize:12, color:C.textSecondary, fontStyle:"italic" }}>No penalties</div>
-                                                : <div style={{ display:"flex", flexDirection:"column", gap:5 }}>
-                                                    {tPens.map((p,i)=>(
-                                                        <div key={i} style={{ background:C.surfaceHigh, border:`1px solid ${C.border}`, borderLeft:`4px solid ${tc}`, borderRadius:8, padding:"8px 12px", display:"flex", justifyContent:"space-between", alignItems:"center" }}>
-                                                            <span style={{ fontSize:15, fontWeight:900, color:tc }}>#{p.skater}</span>
-                                                            <div style={{ display:"flex", gap:6, alignItems:"center" }}>
-                                                                <span style={{ fontSize:18, fontWeight:900, color:C.accent }}>{p.code}</span>
-                                                                <span style={{ fontSize:10, color:C.textSecondary }}>{PENALTY_CODES.find(x=>x.code===p.code)?.label}</span>
-                                                            </div>
-                                                        </div>
-                                                    ))}
-                                                </div>
-                                            }
-                                        </div>
-                                    );
-                                })}
-                            </div>
-                        </div>
-                    )}
                 </div>
             </div>
         </div>
@@ -309,67 +289,33 @@ function JamReport({ period, jam, jamData, teams, onDismiss }) {
 }
 
 // ════════════════════════════════════════════════════════════════════════════
-// ADD PENALTY PANEL (for Jams tab)
+// ADD PENALTY SHEET (Jams tab) — same layout as the wrangle screen: both teams'
+// tiles side by side → tap a skater → CodeSheet
 // ════════════════════════════════════════════════════════════════════════════
-function AddPenaltyPanel({ teams, penaltyCount, fouledOut, onAdd, onCancel }) {
-    const [selectedTeam, setSelectedTeam] = useState(null);
-    const [selectedSkater, setSelectedSkater] = useState(null);
+function AddPenaltySheet({ period, jam, jamPenalties, teams, penaltyCount, fouledOut, onAdd, onCancel }) {
+    const [pick, setPick] = useState(null); // { teamKey, skater }
 
-    const team = selectedTeam ? teams[selectedTeam] : null;
-    const color = team?.color;
-    const tc = selectedTeam ? (penaltyCount[selectedTeam]||{}) : {};
+    if (pick) return (
+        <CodeSheet team={teams[pick.teamKey]} skater={pick.skater} count={penaltyCount[pick.teamKey]?.[pick.skater]||0} currentCode={null}
+                   onSelect={code=>onAdd(pick.skater, pick.teamKey, code)} onCancel={()=>setPick(null)} />
+    );
 
     return (
-        <div style={{ position:"fixed", inset:0, background:"rgba(0,0,0,0.5)", display:"flex", alignItems:"flex-end", zIndex:150 }}>
-            <div style={{ width:"100%", height:"75%", background:C.surface, borderRadius:"20px 20px 0 0", display:"flex", flexDirection:"column", overflow:"hidden" }}>
-                <div style={{ padding:"14px 16px 10px", borderBottom:`1px solid ${C.border}`, display:"flex", justifyContent:"space-between", alignItems:"center" }}>
-                    <div style={{ fontSize:15, fontWeight:800, color:C.textPrimary }}>Add Penalty</div>
-                    <button onClick={onCancel} style={{ ...btn(), background:C.surfaceHigh, color:C.textSecondary, padding:"6px 14px", fontSize:13 }}>Cancel</button>
+        <div onClick={onCancel} style={{ position:"fixed", inset:0, background:"rgba(0,0,0,0.5)", display:"flex", alignItems:"flex-end", zIndex:100 }}>
+            <div onClick={e=>e.stopPropagation()} style={{ width:"100%", maxHeight:"85%", background:C.surface, borderRadius:"20px 20px 0 0", display:"flex", flexDirection:"column", gap:14, padding:"16px 20px calc(20px + env(safe-area-inset-bottom))", boxSizing:"border-box" }}>
+                <div style={{ display:"flex", justifyContent:"space-between", alignItems:"center" }}>
+                    <span style={{ fontSize:20, fontWeight:900, color:C.textPrimary }}>Add penalty · P{period} J{jam}</span>
+                    <button onClick={onCancel} style={{ ...btn(), background:C.surfaceHigh, color:C.textSecondary, padding:"12px 20px", fontSize:15 }}>Cancel</button>
                 </div>
-                <div style={{ flex:1, display:"flex", overflow:"hidden" }}>
-                    {/* Team + Skater */}
-                    <div style={{ flex:1.3, borderRight:`1px solid ${C.border}`, padding:"14px 16px", overflowY:"auto" }}>
-                        {/* Team selector */}
-                        <div style={{ display:"flex", gap:8, marginBottom:14 }}>
-                            {["teamA","teamB"].map(tk=>(
-                                <button key={tk}
-                                        style={{ ...btn(), flex:1, padding:"10px 8px", fontSize:13, background:selectedTeam===tk?teams[tk].color:C.surfaceHigh, color:selectedTeam===tk?"#fff":C.textSecondary, border:`2px solid ${selectedTeam===tk?teams[tk].color:C.border}` }}
-                                        onClick={()=>{ setSelectedTeam(tk); setSelectedSkater(null); }}>
-                                    {teams[tk].name}
-                                </button>
-                            ))}
+                <div style={{ display:"grid", gridTemplateColumns:"1fr 1fr", gap:16, overflowY:"auto" }}>
+                    {["teamA","teamB"].map(tk => (
+                        <div key={tk}>
+                            <div style={{ fontSize:13, fontWeight:900, color:teams[tk].color, borderTop:`3px solid ${teams[tk].color}`, paddingTop:8, marginBottom:8 }}>{teams[tk].name}</div>
+                            <SkaterGrid roster={teams[tk].roster} counts={penaltyCount[tk]||{}} fouledOut={fouledOut[tk]||{}}
+                                        marked={new Set(jamPenalties.filter(p=>p.team===tk).map(p=>p.skater))} color={teams[tk].color}
+                                        onTap={skater=>setPick({ teamKey:tk, skater })} />
                         </div>
-                        {/* Skater grid */}
-                        {team && (
-                            <div style={{ display:"grid", gridTemplateColumns:"repeat(5, 1fr)", gap:6 }}>
-                                {team.roster.map(num=>{
-                                    const count = tc[num]||0;
-                                    const fo = fouledOut[selectedTeam]?.[num];
-                                    const selected = selectedSkater===num;
-                                    const borderCol = penaltyBorderColor(count);
-                                    const textCol = count>=1&&count<4?C.accentDim:borderCol;
-                                    return (
-                                        <button key={num}
-                                                style={{ ...btn(), background:selected?color:C.surfaceHigh, border:`2px solid ${selected?color:borderCol}`, color:selected?"#fff":C.textPrimary, padding:"10px 4px", display:"flex", flexDirection:"column", alignItems:"center", gap:2, opacity:fo?0.35:1 }}
-                                                onClick={()=>!fo&&setSelectedSkater(selected?null:num)}>
-                                            <span style={{ fontSize:15, fontWeight:900 }}>{num}</span>
-                                            {count>0&&<span style={{ fontSize:9, fontWeight:700, color:selected?"rgba(0,0,0,0.5)":textCol }}>{fo?"FO":`${count}p`}</span>}
-                                        </button>
-                                    );
-                                })}
-                            </div>
-                        )}
-                        {!team && <div style={{ color:C.textSecondary, fontSize:13, fontStyle:"italic" }}>← Pick a team first</div>}
-                    </div>
-                    {/* Code selector */}
-                    <div style={{ flex:1, padding:"14px 16px", overflowY:"auto", background:C.surfaceMid }}>
-                        <div style={{ fontSize:13, fontWeight:800, color:selectedSkater?C.textPrimary:C.textSecondary, marginBottom:14 }}>
-                            {selectedSkater?`#${selectedSkater} — Select Code`:"← Pick skater first"}
-                        </div>
-                        <div style={{ opacity:selectedSkater?1:0.35, pointerEvents:selectedSkater?"auto":"none" }}>
-                            <CodeGrid currentCode={null} onSelect={code=>{ if(selectedSkater&&selectedTeam) onAdd(selectedSkater,selectedTeam,code); }} cols={2} />
-                        </div>
-                    </div>
+                    ))}
                 </div>
             </div>
         </div>
@@ -379,10 +325,10 @@ function AddPenaltyPanel({ teams, penaltyCount, fouledOut, onAdd, onCancel }) {
 // ════════════════════════════════════════════════════════════════════════════
 // JAM HISTORY
 // ════════════════════════════════════════════════════════════════════════════
-function JamHistory({ jams, teams, penaltyCount, fouledOut, onEditPenalty, onEditJamMeta, onAddPenalty }) {
+function JamHistory({ jams, teams, penaltyCount, fouledOut, onEditPenalty, onRemovePenalty, onEditJamMeta, onAddPenalty }) {
     const [expanded, setExpanded] = useState(null);
-    const [editingPenalty, setEditingPenalty] = useState(null);
-    const [addingPenaltyToJam, setAddingPenaltyToJam] = useState(null); // {period, jam}
+    const [editing, setEditing] = useState(null);   // { period, jam, index } → CodeSheet in edit mode
+    const [adding, setAdding] = useState(null);     // { period, jam } → AddPenaltySheet
 
     const teamColor = k => k==="teamA"?teams.teamA.color:teams.teamB.color;
     const teamName  = k => k==="teamA"?teams.teamA.name:teams.teamB.name;
@@ -492,8 +438,6 @@ function JamHistory({ jams, teams, penaltyCount, fouledOut, onEditPenalty, onEdi
                                         : <div style={{ display:"flex", flexDirection:"column", gap:6 }}>
                                             {data.penalties.map((p,i) => {
                                                 const tc = teamColor(p.team);
-                                                const editKey = `${key}-${i}`;
-                                                const isEditing = editingPenalty===editKey;
                                                 return (
                                                     <div key={i} style={{ background:C.surface, border:`1px solid ${C.border}`, borderLeft:`4px solid ${tc}`, borderRadius:8, padding:"8px 12px" }}>
                                                         <div style={{ display:"flex", justifyContent:"space-between", alignItems:"center" }}>
@@ -502,19 +446,14 @@ function JamHistory({ jams, teams, penaltyCount, fouledOut, onEditPenalty, onEdi
                                                                 <span style={{ fontSize:11, color:C.textSecondary }}>{teamName(p.team)}</span>
                                                             </div>
                                                             <div style={{ display:"flex", gap:8, alignItems:"center" }}>
-                                                                <span style={{ fontSize:18, fontWeight:900, color:C.accent }}>{p.code}</span>
+                                                                <span style={{ fontSize:18, fontWeight:900, color:C.textPrimary }}>{p.code}</span>
                                                                 <span style={{ fontSize:10, color:C.textSecondary }}>{PENALTY_CODES.find(x=>x.code===p.code)?.label}</span>
-                                                                <button onClick={()=>setEditingPenalty(isEditing?null:editKey)}
-                                                                        style={{ ...btn(), background:isEditing?C.accent:C.surfaceHigh, color:isEditing?"#fff":C.textSecondary, fontSize:11, padding:"4px 10px", border:`1px solid ${C.border}` }}>
-                                                                    {isEditing?"Cancel":"Edit"}
+                                                                <button onClick={()=>setEditing({ period, jam, index:i })}
+                                                                        style={{ ...btn(), background:C.surfaceHigh, color:C.textSecondary, fontSize:13, minHeight:40, padding:"0 14px", border:`1px solid ${C.border}` }}>
+                                                                    Edit
                                                                 </button>
                                                             </div>
                                                         </div>
-                                                        {isEditing && (
-                                                            <div style={{ marginTop:10 }}>
-                                                                <CodeGrid currentCode={p.code} onSelect={code=>{ onEditPenalty(period,jam,i,code); setEditingPenalty(null); }} cols={5} />
-                                                            </div>
-                                                        )}
                                                     </div>
                                                 );
                                             })}
@@ -524,7 +463,7 @@ function JamHistory({ jams, teams, penaltyCount, fouledOut, onEditPenalty, onEdi
                                     {/* Add penalty button */}
                                     <button
                                         style={{ ...btn(), padding:"10px 0", fontSize:13, background:C.surfaceHigh, color:C.textSecondary, border:`1px dashed ${C.border}` }}
-                                        onClick={()=>setAddingPenaltyToJam({ period, jam })}>
+                                        onClick={()=>setAdding({ period, jam })}>
                                         + Add Penalty
                                     </button>
                                 </div>
@@ -534,15 +473,21 @@ function JamHistory({ jams, teams, penaltyCount, fouledOut, onEditPenalty, onEdi
                 })}
             </div>
 
-            {addingPenaltyToJam && (
-                <AddPenaltyPanel
-                    teams={teams}
-                    penaltyCount={penaltyCount}
-                    fouledOut={fouledOut}
-                    onAdd={(skater,team,code)=>{ onAddPenalty(addingPenaltyToJam.period,addingPenaltyToJam.jam,skater,team,code); setAddingPenaltyToJam(null); }}
-                    onCancel={()=>setAddingPenaltyToJam(null)}
-                />
+            {adding && (
+                <AddPenaltySheet period={adding.period} jam={adding.jam} jamPenalties={jams[adding.period][adding.jam].penalties}
+                                 teams={teams} penaltyCount={penaltyCount} fouledOut={fouledOut}
+                                 onAdd={(skater,team,code)=>{ onAddPenalty(adding.period,adding.jam,skater,team,code); setAdding(null); }}
+                                 onCancel={()=>setAdding(null)} />
             )}
+            {editing && (() => {
+                const pen = jams[editing.period][editing.jam].penalties[editing.index];
+                return (
+                    <CodeSheet team={teams[pen.team]} skater={pen.skater} count={penaltyCount[pen.team]?.[pen.skater]||0} currentCode={pen.code}
+                               onSelect={code=>{ onEditPenalty(editing.period,editing.jam,editing.index,code); setEditing(null); }}
+                               onRemove={()=>{ onRemovePenalty(editing.period,editing.jam,editing.index); setEditing(null); }}
+                               onCancel={()=>setEditing(null)} />
+                );
+            })()}
         </>
     );
 }
@@ -552,7 +497,7 @@ function JamHistory({ jams, teams, penaltyCount, fouledOut, onEditPenalty, onEdi
 // ════════════════════════════════════════════════════════════════════════════
 function RosterEditor({ teamKey, team, onSave, onCancel }) {
     const [raw, setRaw] = useState(team.roster.join("\n"));
-    const parsed = raw.split(/[\n,]+/).map(s=>s.trim()).filter(Boolean).sort(alphanumSort);
+    const parsed = parseRoster(raw);
 
     return (
         <div style={{ position:"fixed", inset:0, background:"rgba(0,0,0,0.5)", display:"flex", alignItems:"center", justifyContent:"center", zIndex:300, padding:32 }}>
@@ -585,34 +530,20 @@ function RosterEditor({ teamKey, team, onSave, onCancel }) {
 // ════════════════════════════════════════════════════════════════════════════
 // TEAM PANEL
 // ════════════════════════════════════════════════════════════════════════════
-function TeamPanel({ teamKey, team, currentJam, penaltyCount, updateJam, onLogPenalty, onColorChange, onEditRoster }) {
-    const [editingPenalty, setEditingPenalty] = useState(null);
+function TeamPanel({ teamKey, team, currentJam, penaltyCount, fouledOut, updateJam, onTapSkater, onTapJamPenalty, onColorChange, onEditRoster }) {
     const color = team.color;
     const lost = lostColor(color);
     const hasLead = currentJam.lead?.[teamKey]||false;
     const hasLost = currentJam.lost?.[teamKey]||false;
     const leadDisabled = isLeadDisabled(teamKey, currentJam.lead||{}, currentJam.lost||{});
     const isStarPass = currentJam.starPass?.[teamKey]||false;
-    const teamPenalties = currentJam.penalties.filter(p=>p.team===teamKey);
-    const totalCount = Object.values(penaltyCount[teamKey]||{}).reduce((a,b)=>a+b,0);
-
-    const handleEditPenalty = (idx, newCode) => {
-        updateJam(j => {
-            const penalties = [...j.penalties];
-            let count = 0;
-            for (let i=0; i<penalties.length; i++) {
-                if (penalties[i].team===teamKey) {
-                    if (count===idx) { penalties[i]={...penalties[i],code:newCode}; break; }
-                    count++;
-                }
-            }
-            return { ...j, penalties };
-        });
-        setEditingPenalty(null);
-    };
+    // keep the absolute index so a chip can edit exactly that penalty
+    const jamPenalties = currentJam.penalties.map((p,index)=>({ ...p, index })).filter(p=>p.team===teamKey);
+    const counts = penaltyCount[teamKey]||{};
+    const totalCount = Object.values(counts).reduce((a,b)=>a+b,0);
 
     return (
-        <div style={{ display:"flex", flexDirection:"column", height:"100%", padding:"8px 10px", gap:6 }}>
+        <div style={{ display:"flex", flexDirection:"column", height:"100%", padding:"8px 10px", gap:8, boxSizing:"border-box" }}>
             <div style={{ borderTop:`3px solid ${color}`, background:C.surface, borderRadius:10, padding:"10px 14px" }}>
                 <div style={{ display:"flex", justifyContent:"space-between", alignItems:"center", marginBottom:8 }}>
                     <div style={{ display:"flex", alignItems:"center", gap:6, flexWrap:"wrap" }}>
@@ -642,42 +573,26 @@ function TeamPanel({ teamKey, team, currentJam, penaltyCount, updateJam, onLogPe
                 </div>
             </div>
 
-            <button style={{ ...btn(), padding:"12px 0", fontSize:15, background:color, color:"#fff", letterSpacing:"0.05em", flexShrink:0 }} onClick={onLogPenalty}>
-                + LOG PENALTY
-            </button>
+            {/* Roster board: tap a skater → code sheet */}
+            <div style={{ flex:1, overflowY:"auto", background:C.surface, borderRadius:10, padding:10 }}>
+                <SkaterGrid roster={team.roster} counts={counts} fouledOut={fouledOut[teamKey]||{}}
+                            marked={new Set(jamPenalties.map(p=>p.skater))} color={color} onTap={onTapSkater} />
+            </div>
 
-            <div style={{ flex:1, overflowY:"auto", background:C.surface, borderRadius:10, padding:"10px 12px" }}>
-                <div style={{ fontSize:10, color:C.textSecondary, textTransform:"uppercase", letterSpacing:"0.1em", marginBottom:8 }}>
-                    This Jam — {teamPenalties.length} {teamPenalties.length===1?"penalty":"penalties"}
+            {/* This jam: one-line strip, tap a chip to change its code */}
+            <div style={{ display:"flex", alignItems:"center", gap:8, background:C.surface, borderRadius:10, padding:"8px 10px", minHeight:52, boxSizing:"border-box", flexShrink:0 }}>
+                <span style={{ fontSize:11, fontWeight:800, color:C.textSecondary, textTransform:"uppercase", letterSpacing:"0.08em", flexShrink:0 }}>This jam</span>
+                <div style={{ display:"flex", gap:6, overflowX:"auto", flex:1 }}>
+                    {jamPenalties.length===0
+                        ? <span style={{ fontSize:13, color:C.textSecondary }}>—</span>
+                        : jamPenalties.map(p => (
+                            <button key={p.index} onClick={()=>onTapJamPenalty(p.index)}
+                                    style={{ ...btn(), flexShrink:0, display:"flex", alignItems:"center", gap:6, padding:"8px 12px", background:C.surfaceHigh, border:`1px solid ${C.border}`, borderLeft:`4px solid ${color}` }}>
+                                <span style={{ fontSize:15, fontWeight:900, color }}>#{p.skater}</span>
+                                <span style={{ fontSize:15, fontWeight:900, color:C.textPrimary }}>{p.code}</span>
+                            </button>
+                        ))}
                 </div>
-                {teamPenalties.length===0
-                    ? <div style={{ fontSize:12, color:C.textSecondary, fontStyle:"italic", textAlign:"center", paddingTop:12 }}>No penalties this jam</div>
-                    : <div style={{ display:"flex", flexDirection:"column", gap:5 }}>
-                        {teamPenalties.map((p,i) => {
-                            const isEditing = editingPenalty===i;
-                            return (
-                                <div key={i} style={{ background:C.surfaceHigh, border:`1px solid ${C.border}`, borderLeft:`3px solid ${color}`, borderRadius:6, padding:"6px 10px" }}>
-                                    <div style={{ display:"flex", justifyContent:"space-between", alignItems:"center" }}>
-                                        <span style={{ fontSize:16, fontWeight:900, color }}>#{p.skater}</span>
-                                        <div style={{ display:"flex", gap:6, alignItems:"center" }}>
-                                            <span style={{ fontSize:17, fontWeight:900, color:C.accent }}>{p.code}</span>
-                                            <span style={{ fontSize:10, color:C.textSecondary }}>{PENALTY_CODES.find(x=>x.code===p.code)?.label}</span>
-                                            <button onClick={()=>setEditingPenalty(isEditing?null:i)}
-                                                    style={{ ...btn(), background:isEditing?C.accent:C.surfaceHigh, color:isEditing?"#fff":C.textSecondary, fontSize:10, padding:"3px 8px", border:`1px solid ${C.border}` }}>
-                                                {isEditing?"✕":"Edit"}
-                                            </button>
-                                        </div>
-                                    </div>
-                                    {isEditing && (
-                                        <div style={{ marginTop:8 }}>
-                                            <CodeGrid currentCode={p.code} onSelect={code=>handleEditPenalty(i,code)} cols={5} />
-                                        </div>
-                                    )}
-                                </div>
-                            );
-                        })}
-                    </div>
-                }
             </div>
         </div>
     );
@@ -687,11 +602,11 @@ function TeamPanel({ teamKey, team, currentJam, penaltyCount, updateJam, onLogPe
 // GAME SCREEN
 // ════════════════════════════════════════════════════════════════════════════
 function GameScreen({ teams: initialTeams, onFinish }) {
-    const [teams, setTeams] = useState(initialTeams);
-    const [period, setPeriod] = useState(1);
-    const [jam, setJam] = useState(1);
-    const [jams, setJams] = useState({ 1:{ 1:emptyJam() } });
-    const [penaltyPanel, setPenaltyPanel] = useState(null);
+    const [teams, setTeams] = usePersisted(KEY("teams"), initialTeams);
+    const [period, setPeriod] = usePersisted(KEY("period"), 1);
+    const [jam, setJam] = usePersisted(KEY("jam"), 1);
+    const [jams, setJams] = usePersisted(KEY("jams"), { 1:{ 1:emptyJam() } });
+    const [sheet, setSheet] = useState(null); // { teamKey, skater, editIndex: number|null }
     const [jamReport, setJamReport] = useState(null);
     const [activeTab, setActiveTab] = useState("wrangling");
     const [editingRoster, setEditingRoster] = useState(null);
@@ -721,9 +636,15 @@ function GameScreen({ teams: initialTeams, onFinish }) {
         teamB: Object.fromEntries(Object.entries(penaltyCount.teamB).filter(([,v])=>v>=7)),
     };
 
-    const handleLog = (skaterNum, teamKey, code) => {
-        updateJam(j=>({...j,penalties:[...j.penalties,{skater:skaterNum,team:teamKey,code}]}));
-        setPenaltyPanel(null);
+    const handleSheetSelect = code => {
+        const { teamKey, skater, editIndex } = sheet;
+        updateJam(j => {
+            if (editIndex==null) return { ...j, penalties:[...j.penalties,{ skater, team:teamKey, code }] };
+            const penalties = [...j.penalties];
+            penalties[editIndex] = { ...penalties[editIndex], code };
+            return { ...j, penalties };
+        });
+        setSheet(null);
     };
 
     const handleEditPenalty = (p, j, idx, newCode) => {
@@ -731,6 +652,13 @@ function GameScreen({ teams: initialTeams, onFinish }) {
             const pd={...prev[p]}, jd={...pd[j]}, penalties=[...jd.penalties];
             penalties[idx]={...penalties[idx],code:newCode};
             return {...prev,[p]:{...pd,[j]:{...jd,penalties}}};
+        });
+    };
+
+    const handleRemovePenalty = (p, j, idx) => {
+        setJams(prev=>{
+            const pd={...prev[p]}, jd={...pd[j]};
+            return {...prev,[p]:{...pd,[j]:{...jd,penalties:jd.penalties.filter((_,i)=>i!==idx)}}};
         });
     };
 
@@ -764,16 +692,20 @@ function GameScreen({ teams: initialTeams, onFinish }) {
     };
 
     const nextPeriod = () => {
+        const msg = period===2 ? "End the game and go to the review?" : "End Period 1 and start Period 2?";
+        if (!window.confirm(msg)) return;
         if (period===2) { onFinish(jams,teams); return; }
         setPeriod(2); setJam(1);
         setJams(prev=>({...prev,2:{1:emptyJam()}}));
     };
 
+    const dismissReport = useCallback(()=>setJamReport(null), []);
+
     const undoLastPenalty = () => updateJam(j=>({...j,penalties:j.penalties.slice(0,-1)}));
 
     return (
         <div style={{ height:"100dvh", background:C.bg, display:"flex", flexDirection:"column", overflow:"hidden" }}>
-            <div style={{ background:C.surface, borderBottom:`1px solid ${C.border}`, padding:"5px 10px", display:"flex", alignItems:"center", gap:8, flexShrink:0 }}>
+            <div style={{ background:C.surface, borderBottom:`1px solid ${C.border}`, padding:"calc(6px + env(safe-area-inset-top)) 10px 6px", display:"flex", alignItems:"center", gap:8, flexShrink:0 }}>
                 <div style={{ display:"flex", gap:6, alignItems:"baseline" }}>
                     <span style={{ fontSize:11, color:C.textSecondary, textTransform:"uppercase", letterSpacing:"0.1em" }}>P</span>
                     <span style={{ fontSize:20, fontWeight:900, color:C.textPrimary, lineHeight:1 }}>{period}</span>
@@ -781,57 +713,71 @@ function GameScreen({ teams: initialTeams, onFinish }) {
                     <span style={{ fontSize:11, color:C.textSecondary, textTransform:"uppercase", letterSpacing:"0.1em" }}>J</span>
                     <span style={{ fontSize:20, fontWeight:900, color:C.accent, lineHeight:1 }}>{jam}</span>
                 </div>
-                <div style={{ display:"flex", gap:4 }}>
+                <div style={{ flex:1 }} />
+                <div style={{ display:"flex", background:C.surfaceHigh, borderRadius:8, padding:2, gap:2 }}>
+                    {[["wrangling","🤼 Wrangle"],["history","📋 Jams"]].map(([id,label])=>(
+                        <button key={id} style={{ ...btn(), minHeight:44, padding:"0 16px", fontSize:13, background:activeTab===id?C.surface:"transparent", color:activeTab===id?C.textPrimary:C.textSecondary, boxShadow:activeTab===id?"0 1px 3px rgba(0,0,0,0.1)":undefined }} onClick={()=>setActiveTab(id)}>
+                            {label}
+                        </button>
+                    ))}
+                </div>
+                {currentJam.penalties.length>0 && (
+                    <button style={{ ...btn(), background:"none", color:C.danger, fontSize:13, minHeight:44, padding:"0 16px", border:`1px solid ${C.danger}` }} onClick={undoLastPenalty}>↩ Undo</button>
+                )}
+                <button style={{ ...btn(), marginLeft:12, background:period===2?C.danger:C.surfaceHigh, color:period===2?"#fff":C.textSecondary, border:`1px solid ${C.border}`, minHeight:44, padding:"0 16px", fontSize:13 }} onClick={nextPeriod}>
+                    {period===2?"End Game":"Period 2 →"}
+                </button>
+            </div>
+
+            <div style={{ flex:1, position:"relative", display:"flex", flexDirection:"column", overflow:"hidden" }}>
+            {activeTab==="wrangling" && (
+                <div style={{ flex:1, display:"grid", gridTemplateColumns:"1fr 1fr", overflow:"hidden" }}>
+                    {["teamA","teamB"].map(tk=>(
+                        <div key={tk} style={{ borderRight:tk==="teamA"?`1px solid ${C.border}`:undefined, overflow:"hidden" }}>
+                            <TeamPanel teamKey={tk} team={teams[tk]} currentJam={currentJam} penaltyCount={penaltyCount} fouledOut={fouledOut} updateJam={updateJam}
+                                       onTapSkater={skater=>setSheet({ teamKey:tk, skater, editIndex:null })}
+                                       onTapJamPenalty={index=>setSheet({ teamKey:tk, skater:currentJam.penalties[index].skater, editIndex:index })}
+                                       onColorChange={handleColorChange} onEditRoster={setEditingRoster} />
+                        </div>
+                    ))}
+                </div>
+            )}
+            {activeTab==="history" && (
+                <div style={{ flex:1, display:"flex", flexDirection:"column", overflow:"hidden" }}>
+                    <JamHistory jams={jams} teams={teams} penaltyCount={penaltyCount} fouledOut={fouledOut} onEditPenalty={handleEditPenalty} onRemovePenalty={handleRemovePenalty} onEditJamMeta={handleEditJamMeta} onAddPenalty={handleAddPenaltyToJam} />
+                </div>
+            )}
+            {jamReport && (
+                <JamReport key={`${jamReport.period}-${jamReport.jam}`} period={jamReport.period} jam={jamReport.jam} jamData={jamReport.jamData} teams={teams} onDismiss={dismissReport} />
+            )}
+            </div>
+
+            {/* Jam bar: how did it end → next jam */}
+            <div style={{ background:C.surface, borderTop:`1px solid ${C.border}`, padding:"10px 10px calc(10px + env(safe-area-inset-bottom))", display:"flex", gap:10, alignItems:"stretch", flexShrink:0 }}>
+                <div style={{ display:"flex", alignItems:"center", gap:6 }}>
+                    <span style={{ fontSize:11, fontWeight:800, color:C.textSecondary, textTransform:"uppercase", letterSpacing:"0.08em", marginRight:4 }}>J{jam} end</span>
                     {[["lead","Called Off"],["2min","2 Min"],["injury","Injury"]].map(([value,label])=>{
                         const active=currentJam.jamEnd===value;
                         return (
-                            <button key={value} style={{ ...btn(), padding:"5px 9px", fontSize:11, background:active?C.accent:C.surfaceHigh, color:active?"#fff":C.textSecondary, border:`2px solid ${active?C.accent:C.border}` }}
+                            <button key={value} style={{ ...btn(), alignSelf:"stretch", minHeight:52, padding:"0 16px", fontSize:14, background:active?C.textPrimary:C.surfaceHigh, color:active?"#fff":C.textSecondary, border:`2px solid ${active?C.textPrimary:C.border}` }}
                                     onClick={()=>updateJam(j=>({...j,jamEnd:active?null:value}))}>
                                 {label}
                             </button>
                         );
                     })}
                 </div>
-                <div style={{ flex:1 }} />
-                <div style={{ display:"flex", background:C.surfaceHigh, borderRadius:8, padding:2, gap:2 }}>
-                    {[["wrangling","🤼 Wrangle"],["history","📋 Jams"]].map(([id,label])=>(
-                        <button key={id} style={{ ...btn(), padding:"4px 10px", fontSize:11, background:activeTab===id?C.surface:"transparent", color:activeTab===id?C.textPrimary:C.textSecondary, boxShadow:activeTab===id?"0 1px 3px rgba(0,0,0,0.1)":undefined }} onClick={()=>setActiveTab(id)}>
-                            {label}
-                        </button>
-                    ))}
-                </div>
-                <div style={{ display:"flex", gap:6 }}>
-                    {currentJam.penalties.length>0 && (
-                        <button style={{ ...btn(), background:"none", color:C.danger, fontSize:11, padding:"5px 9px", border:`1px solid ${C.danger}` }} onClick={undoLastPenalty}>↩ Undo</button>
-                    )}
-                    <button style={{ ...btn(), background:C.surfaceHigh, color:C.textSecondary, border:`1px solid ${C.border}`, padding:"5px 10px", fontSize:11 }} onClick={doNextJam}>Next Jam →</button>
-                    <button style={{ ...btn(), background:period===2?C.danger:C.surfaceHigh, color:period===2?"#fff":C.textSecondary, border:`1px solid ${C.border}`, padding:"5px 10px", fontSize:11 }} onClick={nextPeriod}>
-                        {period===2?"End Game":"Period 2 →"}
-                    </button>
-                </div>
+                <button style={{ ...btn(), flex:1, minHeight:56, fontSize:18, background:C.accent, color:"#fff" }} onClick={doNextJam}>
+                    Next Jam →
+                </button>
             </div>
 
-            {activeTab==="wrangling" && (
-                <div style={{ flex:1, display:"grid", gridTemplateColumns:"1fr 1fr", overflow:"hidden" }}>
-                    <div style={{ borderRight:`1px solid ${C.border}`, overflow:"hidden" }}>
-                        <TeamPanel teamKey="teamA" team={teams.teamA} currentJam={currentJam} penaltyCount={penaltyCount} updateJam={updateJam} onLogPenalty={()=>setPenaltyPanel("teamA")} onColorChange={handleColorChange} onEditRoster={setEditingRoster} />
-                    </div>
-                    <div style={{ overflow:"hidden" }}>
-                        <TeamPanel teamKey="teamB" team={teams.teamB} currentJam={currentJam} penaltyCount={penaltyCount} updateJam={updateJam} onLogPenalty={()=>setPenaltyPanel("teamB")} onColorChange={handleColorChange} onEditRoster={setEditingRoster} />
-                    </div>
-                </div>
-            )}
-            {activeTab==="history" && (
-                <div style={{ flex:1, display:"flex", flexDirection:"column", overflow:"hidden" }}>
-                    <JamHistory jams={jams} teams={teams} penaltyCount={penaltyCount} fouledOut={fouledOut} onEditPenalty={handleEditPenalty} onEditJamMeta={handleEditJamMeta} onAddPenalty={handleAddPenaltyToJam} />
-                </div>
-            )}
-
-            {penaltyPanel && (
-                <PenaltyPanel teamKey={penaltyPanel} team={teams[penaltyPanel]} penaltyCount={penaltyCount} fouledOut={fouledOut} onLog={handleLog} onCancel={()=>setPenaltyPanel(null)} />
-            )}
-            {jamReport && (
-                <JamReport period={jamReport.period} jam={jamReport.jam} jamData={jamReport.jamData} teams={teams} onDismiss={()=>setJamReport(null)} />
+            {sheet && (
+                <CodeSheet team={teams[sheet.teamKey]} skater={sheet.skater}
+                           count={penaltyCount[sheet.teamKey]?.[sheet.skater]||0}
+                           currentCode={sheet.editIndex==null ? null : currentJam.penalties[sheet.editIndex]?.code}
+                           onSelect={handleSheetSelect}
+                           onRemove={()=>{ handleRemovePenalty(period, jam, sheet.editIndex); setSheet(null); }}
+                           onCancel={()=>setSheet(null)} />
             )}
             {editingRoster && (
                 <RosterEditor teamKey={editingRoster} team={teams[editingRoster]} onSave={handleRosterSave} onCancel={()=>setEditingRoster(null)} />
@@ -845,6 +791,13 @@ function GameScreen({ teams: initialTeams, onFinish }) {
 // ════════════════════════════════════════════════════════════════════════════
 function ReviewScreen({ jams, teams, onReset }) {
     const [activeTab, setActiveTab] = useState("jams");
+    const [exported, setExported] = usePersisted(KEY("exported"), false);
+
+    // only interrupt when the game would actually be lost
+    const handleNewGame = () => {
+        if (!exported && !window.confirm("This game hasn't been exported. Discard it and start a new game?")) return;
+        onReset();
+    };
 
     const teamColor = k => k==="teamA"?teams.teamA.color:teams.teamB.color;
     const teamName  = k => k==="teamA"?teams.teamA.name:teams.teamB.name;
@@ -881,11 +834,12 @@ function ReviewScreen({ jams, teams, onReset }) {
         a.download = `penalty-wrangler-${teams.teamA.name}-vs-${teams.teamB.name}-${dateStr}.json`;
         a.click();
         URL.revokeObjectURL(url);
+        setExported(true);
     };
 
     return (
         <div style={{ minHeight:"100vh", background:C.bg, display:"flex", flexDirection:"column" }}>
-            <div style={{ background:C.surface, borderBottom:`1px solid ${C.border}`, padding:"12px 24px" }}>
+            <div style={{ background:C.surface, borderBottom:`1px solid ${C.border}`, padding:"calc(12px + env(safe-area-inset-top)) 24px 12px" }}>
                 <div style={{ display:"flex", justifyContent:"space-between", alignItems:"center", marginBottom:12 }}>
                     <div>
                         <div style={{ fontSize:11, color:C.accent, fontWeight:800, letterSpacing:"0.15em", textTransform:"uppercase" }}>Post-Game</div>
@@ -893,7 +847,7 @@ function ReviewScreen({ jams, teams, onReset }) {
                     </div>
                     <div style={{ display:"flex", gap:8 }}>
                         <button onClick={handleExport} style={{ ...btn(), background:C.accent, color:"#fff", padding:"8px 16px", fontSize:13 }}>⬇ Export JSON</button>
-                        <button onClick={onReset} style={{ ...btn(), background:C.surfaceHigh, color:C.textSecondary, border:`1px solid ${C.border}`, padding:"8px 16px", fontSize:13 }}>New Game</button>
+                        <button onClick={handleNewGame} style={{ ...btn(), background:C.surfaceHigh, color:C.textSecondary, border:`1px solid ${C.border}`, padding:"8px 16px", fontSize:13 }}>New Game</button>
                     </div>
                 </div>
                 <div style={{ display:"flex", gap:16 }}>
@@ -947,7 +901,7 @@ function ReviewScreen({ jams, teams, onReset }) {
                                                     return (
                                                         <div key={i} style={{ background:C.surfaceHigh, borderLeft:`3px solid ${tc}`, borderRadius:5, padding:"3px 8px", display:"flex", gap:5, alignItems:"center" }}>
                                                             <span style={{ fontSize:12, fontWeight:700, color:tc }}>#{pen.skater}</span>
-                                                            <span style={{ fontSize:13, fontWeight:900, color:C.accent }}>{pen.code}</span>
+                                                            <span style={{ fontSize:13, fontWeight:900, color:C.textPrimary }}>{pen.code}</span>
                                                         </div>
                                                     );
                                                 })}
@@ -988,7 +942,7 @@ function ReviewScreen({ jams, teams, onReset }) {
                                                     <div style={{ display:"flex", flexWrap:"wrap", gap:5 }}>
                                                         {penalties.map((p,i)=>(
                                                             <span key={i} style={{ fontSize:11, background:C.surfaceHigh, border:`1px solid ${C.border}`, borderRadius:4, padding:"2px 8px", color:C.textSecondary }}>
-                                <span style={{ color:C.accent, fontWeight:700 }}>{p.code}</span> P{p.period}J{p.jam}
+                                <span style={{ color:C.textPrimary, fontWeight:700 }}>{p.code}</span> P{p.period}J{p.jam}
                               </span>
                                                         ))}
                                                     </div>
@@ -1010,19 +964,19 @@ function ReviewScreen({ jams, teams, onReset }) {
 // ROOT
 // ════════════════════════════════════════════════════════════════════════════
 export default function App() {
-    const [screen, setScreen] = useState(SCREEN.SETUP);
-    const [gameData, setGameData] = useState(null);
-    const [finalJams, setFinalJams] = useState(null);
-    const [finalTeams, setFinalTeams] = useState(null);
+    const [screen, setScreen] = usePersisted(KEY("screen"), SCREEN.SETUP);
+    const [gameData, setGameData] = usePersisted(KEY("gameData"), null);
+    const [finalJams, setFinalJams] = usePersisted(KEY("finalJams"), null);
+    const [finalTeams, setFinalTeams] = usePersisted(KEY("finalTeams"), null);
 
     return (
         <div style={{ fontFamily:"'SF Pro Display','Helvetica Neue',system-ui,sans-serif", background:C.bg, minHeight:"100vh" }}>
-            {screen===SCREEN.SETUP && <SetupScreen onStart={data=>{ setGameData(data); setScreen(SCREEN.GAME); }} />}
+            {screen===SCREEN.SETUP && <SetupScreen onStart={data=>{ clearKeys(LIVE_KEYS); setGameData(data); setScreen(SCREEN.GAME); }} />}
             {screen===SCREEN.GAME && gameData && (
-                <GameScreen teams={gameData} onFinish={(jams,teams)=>{ setFinalJams(jams); setFinalTeams(teams); setScreen(SCREEN.REVIEW); }} />
+                <GameScreen teams={gameData} onFinish={(jams,teams)=>{ clearKeys(LIVE_KEYS); setFinalJams(jams); setFinalTeams(teams); setScreen(SCREEN.REVIEW); }} />
             )}
             {screen===SCREEN.REVIEW && finalJams && (
-                <ReviewScreen jams={finalJams} teams={finalTeams||gameData} onReset={()=>{ setGameData(null); setFinalJams(null); setFinalTeams(null); setScreen(SCREEN.SETUP); }} />
+                <ReviewScreen jams={finalJams} teams={finalTeams||gameData} onReset={()=>{ clearKeys(ALL_KEYS); setGameData(null); setFinalJams(null); setFinalTeams(null); setScreen(SCREEN.SETUP); }} />
             )}
         </div>
     );

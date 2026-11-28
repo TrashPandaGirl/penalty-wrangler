@@ -1,0 +1,183 @@
+{
+  "command": "ux-audit",
+  "timestamp": "2026-11-28T11:21:38+00:00",
+  "surface": "Penalty Wrangler — src/App.jsx after roster board + saving; setup, wrangle, code sheet, jam report, Jams tab, review at iPad 1180x820",
+  "findings": [
+    {
+      "lens": "FRAME",
+      "severity": "Medium",
+      "title": "Export may not reach the official record",
+      "principle": "Lean UX — outcome / success signal",
+      "evidence_kind": "assumed",
+      "evidence": "The only output is a JSON file; WFTDA's sanctioned record is the StatsBook spreadsheet. Who reads the JSON is unknown.",
+      "fix": "Confirm who consumes the export; if it is the penalty tracker / StatsBook, add a CSV in StatsBook column order."
+    },
+    {
+      "lens": "FRAME",
+      "severity": "Cosmetic",
+      "title": "No game identity captured",
+      "principle": "Lean UX — outcome",
+      "evidence_kind": "observed",
+      "evidence": "Setup asks only team names and rosters; the export filename is teams + date, so two games between the same teams on one day collide.",
+      "fix": "Optional game number / venue field on setup, used in the export filename."
+    },
+    {
+      "lens": "DISCOVER",
+      "severity": "Medium",
+      "title": "Two ways to log a penalty, two looks",
+      "principle": "Jakob's Law / internal consistency",
+      "evidence_kind": "observed",
+      "evidence": "Jams-tab Add Penalty still uses team → skater → code with a 2-column grid and 8px labels; the game screen uses tile → large 5-column sheet.",
+      "fix": "Reuse CodeSheet for the Jams tab, preceded by a team toggle + roster grid.",
+      "outcome": "fixed",
+      "fix_applied": "Jams tab add = both teams' SkaterGrid → CodeSheet; Jams tab edit = CodeSheet with Remove. Old 8px grid gone."
+    },
+    {
+      "lens": "SCAN",
+      "severity": "Cosmetic",
+      "title": "Amber still marks everything outside the jam bar",
+      "principle": "Semantic Color Consistency",
+      "evidence_kind": "observed",
+      "evidence": "Amber on every penalty code letter, the jam number, the review's active tab block, Export JSON and the Jams-tab active jam end.",
+      "fix": "Code letters in primary text colour; amber only for the one primary action per screen.",
+      "outcome": "partial",
+      "fix_applied": "Partly: code letters no longer amber."
+    },
+    {
+      "lens": "SCAN",
+      "severity": "Cosmetic",
+      "title": "Review repeats 'Called Off'",
+      "principle": "Krug — omit needless words",
+      "evidence_kind": "observed",
+      "evidence": "P1·J1 card shows '✓ Called Off: Rollin Thunder' and a separate 'Called Off' chip.",
+      "fix": "Hide the end chip when jamEnd is 'lead', as the Jams tab already does."
+    },
+    {
+      "lens": "ACT",
+      "severity": "Medium",
+      "title": "Top-bar targets below touch size",
+      "principle": "Fitts's Law",
+      "evidence_kind": "counted",
+      "evidence": "Wrangle/Jams tabs ≈ 24px tall (4+4px padding + 11px text × ~1.3 line height); Undo and Period 2 ≈ 28px. Apple HIG minimum is 44pt.",
+      "fix": "Min-height 44px on all top-bar controls.",
+      "outcome": "fixed",
+      "fix_applied": "All top-bar controls min-height 44px (measured)."
+    },
+    {
+      "lens": "ACT",
+      "severity": "Medium",
+      "title": "Jam report blocks the lineup for 20s",
+      "principle": "Norman — gulf of execution",
+      "evidence_kind": "observed",
+      "evidence": "The report covers the roster board; logging a lineup penalty needs Dismiss first; tapping the backdrop does nothing, unlike the code sheet.",
+      "fix": "Dismiss on backdrop tap at minimum; better, show it as a non-modal panel that leaves the board usable.",
+      "outcome": "fixed",
+      "fix_applied": "Compact non-modal card above the This-Jam strips; board stays tappable; timer no longer resets on re-render."
+    },
+    {
+      "lens": "ACT",
+      "severity": "Cosmetic",
+      "title": "Undo is anonymous and jam-scoped",
+      "principle": "Norman — feedback",
+      "evidence_kind": "observed",
+      "evidence": "'↩ Undo' doesn't say what it removes and disappears after Next Jam.",
+      "fix": "Put the target in the button itself ('↩ #42 L') rather than adding text elsewhere."
+    },
+    {
+      "lens": "READ",
+      "severity": "Cosmetic",
+      "title": "Emoji as UI labels",
+      "principle": "Content anti-pattern (linter emoji-in-ui)",
+      "evidence_kind": "measured",
+      "evidence": "Linter flags 7 emoji used as UI (🤼 Wrangle, 📋 Jams, ✏️ roster).",
+      "fix": "Drop the emoji; the text labels carry it."
+    },
+    {
+      "lens": "RECOVER",
+      "severity": "High",
+      "title": "A penalty on the wrong skater can't be fixed",
+      "principle": "Norman — error recovery",
+      "evidence_kind": "observed",
+      "evidence": "Edit only changes the code (sheet and Jams tab); there is no delete or reassign anywhere; Undo only removes the latest penalty in the current jam. A mis-tap on the neighbouring tile earlier in the jam stays in the record.",
+      "fix": "Add 'Change skater' and 'Remove' to the edit sheet.",
+      "outcome": "fixed",
+      "fix_applied": "Remove in the in-game edit sheet and in the Jams-tab edit area; re-log on the right tile."
+    },
+    {
+      "lens": "RECOVER",
+      "severity": "High",
+      "title": "New Game wipes an unexported game",
+      "principle": "Norman — error prevention",
+      "evidence_kind": "observed",
+      "evidence": "New Game sits beside Export JSON at the same size, has no confirmation, and clears every saved key.",
+      "fix": "Confirm only when the game hasn't been exported yet; after Export, New Game goes straight through. Zero pop-ups in the normal flow.",
+      "outcome": "fixed",
+      "fix_applied": "Confirm only while the game is unexported; exported flag persisted per game."
+    },
+    {
+      "lens": "RECOVER",
+      "severity": "Medium",
+      "title": "Duplicate roster numbers accepted",
+      "principle": "Postel's Law / error prevention",
+      "evidence_kind": "observed",
+      "evidence": "Roster '42, 42' creates two 42 tiles sharing one count; 13 React duplicate-key warnings in the console.",
+      "fix": "De-duplicate in parseRoster and show 'Removed duplicate 42'.",
+      "outcome": "fixed",
+      "fix_applied": "Shared parseRoster de-duplicates on the exact string."
+    },
+    {
+      "lens": "RECOVER",
+      "severity": "Medium",
+      "title": "Warning and code colours fail contrast",
+      "principle": "WCAG AA Contrast",
+      "evidence_kind": "measured",
+      "evidence": "'4 pen' #ca8a04 on its tint = 2.73:1; amber code letters #d97706 on chip grey = 2.64:1; white on amber Next Jam = 3.19:1 (18px bold is just under the large-text size).",
+      "fix": "Darken warn0 to ~#a16207 and use ~#b45309 for amber text and the Next Jam fill.",
+      "outcome": "fixed",
+      "fix_applied": "Ramp 4 #854d0e / 5 #b45309 / 6 #c2410c / 7 #b91c1c, accent #b45309, code letters in text colour."
+    },
+    {
+      "lens": "RECOVER",
+      "severity": "Medium",
+      "title": "Status bar may cover the top bar in home-screen mode",
+      "principle": "Accessibility floor — content obscured",
+      "evidence_kind": "hypothesis",
+      "evidence": "index.html sets status-bar-style black-translucent without viewport-fit=cover or top safe-area padding; not checked on a device.",
+      "fix": "Add viewport-fit=cover and padding-top: env(safe-area-inset-top) to the top bar, then check on the iPad.",
+      "outcome": "fixed",
+      "fix_applied": "status-bar-style default + viewport-fit=cover + top safe-area padding. Needs an on-device check."
+    }
+  ],
+  "severity_counts": {
+    "critical": 0,
+    "high": 2,
+    "medium": 7,
+    "cosmetic": 5
+  },
+  "dominant_lens": "RECOVER",
+  "strategic_moves": [
+    "Finish the safety net: Change skater / Remove in the edit sheet; New Game asks only if the game is unexported; de-duplicate rosters.",
+    "Fewer interruptions: make the jam report non-blocking (dismiss on background tap, or a panel that leaves the board usable).",
+    "One colour-and-size pass: amber off text, warnings to AA contrast, 44px top bar, Jams-tab Add Penalty onto the new sheet."
+  ],
+  "withdrawn": [
+    {
+      "title": "Roster board has no instruction",
+      "reason": "Experts know tapping a number logs a penalty; no captions (user framing)."
+    },
+    {
+      "title": "Disabled Lead gives no reason",
+      "reason": "Experts know why Lead is unavailable; no explanatory labels (user framing)."
+    },
+    {
+      "title": "Inferred jam end looks like a recorded one",
+      "reason": "Not a problem: Called Off is the right default when a team holds lead, and the code already falls back to 2 Min when no lead is held."
+    },
+    {
+      "title": "Start Game disabled with no reason",
+      "reason": "Setup is used by experts; a helper line would be text for its own sake (user framing)."
+    }
+  ],
+  "framing": "Expert NSOs, no hints, confirmations only where data would be lost (.ux/last-frame.json)",
+  "revised_at": "2026-11-28T11:25:19+00:00"
+}

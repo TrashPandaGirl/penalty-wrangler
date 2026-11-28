@@ -1,0 +1,21 @@
+{
+  "command": "ux-critique",
+  "timestamp": "2026-11-28T00:00:00Z",
+  "surface": "Penalty Wrangler — src/App.jsx (setup, wrangle screen, penalty sheet, jam report, Jams tab), viewed at iPad landscape 1180x820",
+  "audience": "general (no .ux/last-frame.json) — read as: a WFTDA penalty wrangler on an iPad, mid-game, under time pressure",
+  "wins": [
+    { "summary": "Team colour as the organising system", "detail": "Each team owns one half of the screen and its colour runs through the header rule, the Log Penalty button, penalty rows and the report. Common region plus similarity mean you never read a team name to know which side you're on." },
+    { "summary": "Skater-then-code sheet with escalating borders", "detail": "The bottom sheet's two panes put the order on screen: the code column stays dimmed until a skater is picked, and the border escalates at 4/5/6/7. That is recognition over recall, and it does the official's job." },
+    { "summary": "Built to forgive mistakes", "detail": "'?' is the first code, every penalty has Edit, Undo shows up once there's something to undo, and past jams stay editable. Postel's Law applied: the app accepts an unsure entry now and fixes it later, which matches how wrangling actually goes." }
+  ],
+  "misses": [
+    { "summary": "Next Jam and Period 2 are equal-weight, adjacent, unconfirmed, unpersisted", "detail": "The action you take 30+ times a game is an 11px grey chip in the top corner, the same weight as Period 2/End Game right beside it. Neither asks for confirmation and nothing is persisted, so a stray tap or a Safari reload costs the whole game. Fitts's Law and the Von Restorff effect both say the reverse.", "evidence_kind": "observed-in-browser + code (no localStorage, no confirm)" },
+    { "summary": "Bottom 70% of each panel is dead space while foul-out state is hidden", "detail": "The 'This Jam' list is empty most of the time. Penalty counts per skater, the information a wrangler most needs at a glance, only appear after tapping Log Penalty. The screen has room for this and shows it only on demand.", "evidence_kind": "observed-in-browser" },
+    { "summary": "Tiny type and an overloaded accent", "detail": "44 labels sit at 8–11px, including the 8px code names, for a device held at arm's length in a dim venue. The amber accent marks jam numbers, penalty codes, the active jam end, the Start button and the report timer all at once. Semantic colour consistency breaks down: amber means everything, so it signals nothing.", "evidence_kind": "code (fontSize counts) + observed-in-browser" }
+  ],
+  "strategic_move": {
+    "summary": "Replace the empty This-Jam list with a live tappable roster board per team",
+    "detail": "Turn each team's empty lower half into a permanent roster board: every skater number is a big tile showing its count and escalation border. Tapping a tile opens the code sheet directly, so each penalty takes one tap less (Hick's/Fitts's), foul-out watch is always visible, and the dead space goes to work. Shrink This Jam to a one-line strip, and move Next Jam to a full-width bar along the bottom edge while you're in there."
+  },
+  "prose": "See chat output of /ux-critique on 2026-11-28."
+}
