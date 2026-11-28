@@ -1,3 +1,7 @@
+# Waiting on the user
+
+- [ ] User shares the CRG Scoreboard software and the WFTDA StatsBook (to understand the whole workflow; decides the export format)
+
 # Roster board prototype (from /ux-critique, 2026-11-28)
 
 Goal: put the empty lower half of each team panel to work and cut one tap per penalty.

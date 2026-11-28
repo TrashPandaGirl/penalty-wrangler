@@ -854,8 +854,10 @@ function SkaterBreakdown({ jams, teams, showWatch=false }) {
                 const tc = teams[tk].color;
                 const bySkater = {};
                 all.filter(p=>p.team===tk).forEach(p => { (bySkater[p.skater] = bySkater[p.skater] || []).push(p); });
-                const skaters = Object.keys(bySkater).sort(alphanumSort);
-                const watch = skaters.filter(s=>bySkater[s].length>=4).sort((a,b)=>bySkater[b].length-bySkater[a].length);
+                // whole roster (clean skaters too), plus anyone penalised who was later taken off the roster
+                const skaters = [...new Set([...teams[tk].roster, ...Object.keys(bySkater)])].sort(alphanumSort);
+                const pensOf = s => bySkater[s] || [];
+                const watch = skaters.filter(s=>pensOf(s).length>=4).sort((a,b)=>pensOf(b).length-pensOf(a).length);
                 const total = all.filter(p=>p.team===tk).length;
                 return (
                     <div key={tk} style={{ display:"flex", flexDirection:"column", gap:8 }}>
@@ -869,7 +871,7 @@ function SkaterBreakdown({ jams, teams, showWatch=false }) {
                                 <span style={{ fontSize:11, fontWeight:800, color:C.textSecondary, textTransform:"uppercase", letterSpacing:"0.08em" }}>Foul-out watch</span>
                                 <div style={{ display:"flex", flexWrap:"wrap", gap:6 }}>
                                     {watch.map(s => {
-                                        const n = bySkater[s].length, lvl = penaltyLevel(n);
+                                        const n = pensOf(s).length, lvl = penaltyLevel(n);
                                         return (
                                             <span key={s} style={{ display:"flex", alignItems:"baseline", gap:8, padding:"8px 12px", borderRadius:8, background:levelFill(lvl, C.surfaceHigh), border:`2px solid ${lvl?.fill || lvl?.outline || C.border}`, boxShadow:levelEdge(lvl, 1), color:lvl?lvl.fg:C.textPrimary }}>
                                                 <span style={{ fontSize:18, fontWeight:900 }}>#{s}</span>
@@ -881,25 +883,24 @@ function SkaterBreakdown({ jams, teams, showWatch=false }) {
                             </div>
                         )}
 
-                        {skaters.length===0 && <div style={{ fontSize:13, color:C.textSecondary }}>No penalties</div>}
                         {skaters.map(s => {
-                            const pens = bySkater[s], n = pens.length, lvl = penaltyLevel(n);
+                            const pens = pensOf(s), n = pens.length, lvl = penaltyLevel(n);
                             return (
-                                <div key={s} style={{ background:C.surface, border:`1px solid ${C.border}`, borderLeft:`6px solid ${lvl?.fill || lvl?.outline || C.border}`, borderRadius:10, padding:"10px 14px" }}>
-                                    <div style={{ display:"flex", justifyContent:"space-between", alignItems:"center", marginBottom:6 }}>
+                                <div key={s} style={{ background:C.surface, border:`1px solid ${C.border}`, borderLeft:`6px solid ${lvl?.fill || lvl?.outline || C.border}`, borderRadius:10, padding:n?"10px 14px":"6px 14px" }}>
+                                    <div style={{ display:"flex", justifyContent:"space-between", alignItems:"center", marginBottom:n?6:0 }}>
                                         <div style={{ display:"flex", gap:8, alignItems:"center" }}>
                                             <span style={{ fontSize:20, fontWeight:900, color:tc }}>#{s}</span>
                                             {n>=7 && <span style={{ fontSize:11, fontWeight:800, color:lvl.fg, background:lvl.fill, borderRadius:4, padding:"2px 6px" }}>FOUL OUT</span>}
                                         </div>
-                                        <span style={{ fontSize:24, fontWeight:900, fontVariantNumeric:"tabular-nums", minWidth:44, textAlign:"center", padding:"2px 8px", borderRadius:6, background:levelFill(lvl, "transparent"), boxShadow:levelEdge(lvl), color:lvl?lvl.fg:C.textPrimary }}>{n}</span>
+                                        <span style={{ fontSize:24, fontWeight:900, fontVariantNumeric:"tabular-nums", minWidth:44, textAlign:"center", padding:"2px 8px", borderRadius:6, background:levelFill(lvl, "transparent"), boxShadow:levelEdge(lvl), color:lvl?lvl.fg:n?C.textPrimary:C.textSecondary }}>{n}</span>
                                     </div>
-                                    <div style={{ display:"flex", flexWrap:"wrap", gap:5 }}>
+                                    {n>0 && <div style={{ display:"flex", flexWrap:"wrap", gap:5 }}>
                                         {pens.map((p,i)=>(
                                             <span key={i} style={{ fontSize:12, background:C.surfaceHigh, border:`1px solid ${C.border}`, borderRadius:4, padding:"3px 8px", color:C.textSecondary }}>
                                                 <span style={{ color:C.textPrimary, fontWeight:800 }}>{p.code}</span> P{p.period} J{p.jam}
                                             </span>
                                         ))}
-                                    </div>
+                                    </div>}
                                 </div>
                             );
                         })}
