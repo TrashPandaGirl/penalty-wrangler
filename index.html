@@ -2,11 +2,13 @@
 <html lang="en">
 <head>
     <meta name="apple-mobile-web-app-capable" content="yes">
-    <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+    <!-- light UI: "default" gives dark status text on a light bar; black-translucent drew white text over the white top bar -->
+    <meta name="apple-mobile-web-app-status-bar-style" content="default">
     <meta charset="UTF-8" />
-    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <!-- viewport-fit=cover makes env(safe-area-inset-*) report real values (home indicator, status bar) -->
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
     <title>Penalty Wrangler</title>
-  <script type="module" crossorigin src="/penalty-wrangler/assets/index-CHOHg2ZH.js"></script>
+  <script type="module" crossorigin src="/penalty-wrangler/assets/index-YPImXh5r.js"></script>
 </head>
 <body>
 <div id="root"></div>
