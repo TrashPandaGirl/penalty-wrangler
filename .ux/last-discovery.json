@@ -1,0 +1,28 @@
+{
+  "command": "ux-discover",
+  "timestamp": "2026-11-28T11:56:13+00:00",
+  "answers": {
+    "brand_identity": "No external brand; the app's own tokens (C, PENALTY_LEVELS) in src/App.jsx",
+    "references": "The app's own end-of-game Review screen (user: 'a similar report as at the end of the game')",
+    "audience": "Experienced WFTDA NSOs (penalty wranglers) reconciling penalties per skater at halftime",
+    "style_direction": "Match the existing app: light, dense, team-colour coded",
+    "voice": "Terse NSO shorthand (P1 J3, '5 pen', codes)",
+    "stack": "React 18 + Vite, inline styles, single App.jsx",
+    "imagery": "None \u2014 in-app data screen",
+    "must_have": "Per-skater penalties (codes + jams), editable corrections before Period 2",
+    "avoid": "Text hints, extra pop-ups (frame constraint)",
+    "wow": "Foul-out watch: skaters at 4+ surface first, sorted by count, in their warning colours"
+  },
+  "sources": {
+    "brand_identity": "src/App.jsx",
+    "references": "user + src/App.jsx ReviewScreen",
+    "audience": ".ux/last-frame.json",
+    "style_direction": "src/App.jsx",
+    "voice": "src/App.jsx",
+    "stack": "package.json",
+    "imagery": "n/a (app screen)",
+    "must_have": "user",
+    "avoid": ".ux/last-frame.json",
+    "wow": "derived for this audience"
+  }
+}

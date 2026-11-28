@@ -1,0 +1,25 @@
+{
+  "command": "ux-design",
+  "timestamp": "2026-11-28T11:58:31+00:00",
+  "brief": "after we end period 1 it would be great to have a similar report as at the end of the game and check the penalties per skater",
+  "stack": "React 18 + Vite, inline styles (src/App.jsx)",
+  "surface": "none",
+  "dials": {
+    "variance": 3,
+    "motion": 2,
+    "density": 7
+  },
+  "dial_sources": {
+    "variance": "existing app grid (src/App.jsx)",
+    "motion": "frame: experts, no extra pop-ups",
+    "density": "review screen density + NSO reconciliation task"
+  },
+  "patterns": [
+    "foul-out watch (escalation chips, highest first)",
+    "shared per-skater breakdown",
+    "reversible halftime state instead of a confirm"
+  ],
+  "page_style": "none (in-app screen; follows src/App.jsx tokens and PENALTY_LEVELS)",
+  "register": "none found; app's NSO shorthand",
+  "output_file": "src/App.jsx (GameScreen halftime branch, SkaterBreakdown, SegTabs)"
+}

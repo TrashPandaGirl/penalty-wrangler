@@ -25,7 +25,7 @@ const SCREEN = { SETUP: "setup", GAME: "game", REVIEW: "review" };
 
 // ── Persistence: the game survives a Safari reload / the web app being killed ──
 const KEY = name => `penalty-wrangler:${name}`;
-const LIVE_KEYS = ["teams","period","jam","jams","exported"].map(KEY);   // per-game: cleared on Start Game and End Game
+const LIVE_KEYS = ["teams","period","jam","jams","halftime","exported"].map(KEY);   // per-game: cleared on Start Game and End Game
 const ALL_KEYS  = [...LIVE_KEYS, ...["screen","gameData","finalJams","finalTeams"].map(KEY)];
 const clearKeys = keys => keys.forEach(k => { try { localStorage.removeItem(k); } catch { /* storage unavailable */ } });
 
@@ -60,28 +60,33 @@ const C = {
     bg:"#f0f2f5", surface:"#ffffff", surfaceHigh:"#e8eaed", surfaceMid:"#f5f6f8",
     border:"#d1d5db", accent:"#b45309",   // white on accent 5.0:1
     textPrimary:"#111827", textSecondary:"#6b7280",
-    danger:"#dc2626", foulout:"#b91c1c",
-    // 4 / 5 / 6 penalties; each ≥ 4.5:1 on its own 8% tint
-    warn0:"#854d0e", warn1:"#b45309", warn2:"#c2410c",
+    danger:"#dc2626",
 };
+
+// Penalty escalation. Each step gets heavier (tint → tint + heavy border → solid → faded),
+// so 4/5/6 read apart by weight, not only by hue. fg = text on the fill (all ≥ 4.8:1);
+// ink = the level's colour as text on a white surface.
+const PENALTY_LEVELS = {
+    4: { border:"#ca8a04", fill:"#fef9c3", fg:"#854d0e", ink:"#854d0e", heavy:false },
+    5: { border:"#ea580c", fill:"#ffedd5", fg:"#9a3412", ink:"#9a3412", heavy:true  },
+    6: { border:"#dc2626", fill:"#dc2626", fg:"#ffffff", ink:"#b91c1c", heavy:true  },
+    7: { border:"#b91c1c", fill:"#fee2e2", fg:"#b91c1c", ink:"#b91c1c", heavy:true  },
+};
+const penaltyLevel = count => count>=4 ? PENALTY_LEVELS[Math.min(count,7)] : null;
 
 const btn = (extra={}) => ({
     border:"none", cursor:"pointer", fontFamily:"inherit", fontWeight:700,
     letterSpacing:"0.04em", borderRadius:8, transition:"all 0.12s ease", ...extra,
 });
 
-const penaltyBorderColor = count => {
-    if (count >= 7) return C.foulout;
-    if (count === 6) return C.warn2;
-    if (count === 5) return C.warn1;
-    if (count === 4) return C.warn0;
-    return C.border;
-};
 
 const isLeadDisabled = (myKey, lead, lost) => {
     const otherKey = myKey==="teamA"?"teamB":"teamA";
     return (lost[myKey] && !lead[myKey]) || lead[otherKey];
 };
+
+const jamHasData = jd => jd.penalties.length>0 || !!jd.jamEnd ||
+    ["teamA","teamB"].some(tk => jd.lead?.[tk] || jd.lost?.[tk] || jd.starPass?.[tk]);
 
 const computeAutoJamEnd = (jamData) => {
     if (jamData.jamEnd === "injury") return "injury";
@@ -200,18 +205,20 @@ function SkaterGrid({ roster, counts, fouledOut, marked, color, onTap }) {
             {roster.map(num => {
                 const count = counts[num]||0;
                 const fo = !!fouledOut[num];
-                const warn = count>=4;
-                const warnCol = penaltyBorderColor(count);
+                const lvl = penaltyLevel(count);
                 return (
                     <button key={num} disabled={fo} onClick={()=>onTap(num)}
                             style={{ ...btn(), position:"relative", minHeight:68, padding:"10px 4px", display:"flex", flexDirection:"column", alignItems:"center", justifyContent:"center", gap:4,
-                                background:warn?`${warnCol}14`:C.surfaceHigh, border:`2px solid ${warn?warnCol:C.border}`, color:C.textPrimary,
+                                background:lvl?lvl.fill:C.surfaceHigh, border:`2px solid ${lvl?lvl.border:C.border}`,
+                                boxShadow:lvl?.heavy?`inset 0 0 0 1px ${lvl.border}`:undefined,
+                                color:lvl?.fg==="#ffffff"?"#ffffff":C.textPrimary,
                                 opacity:fo?0.35:1, cursor:fo?"not-allowed":"pointer" }}>
                         <span style={{ fontSize:22, fontWeight:900, lineHeight:1 }}>{num}</span>
-                        <span style={{ fontSize:12, fontWeight:800, lineHeight:1, minHeight:12, color:warn?warnCol:C.textSecondary }}>
+                        <span style={{ fontSize:12, fontWeight:800, lineHeight:1, minHeight:12, color:lvl?lvl.fg:C.textSecondary }}>
                             {fo?"FOUL OUT":count>0?`${count} pen`:""}
                         </span>
-                        {marked.has(num) && <span style={{ position:"absolute", top:6, right:6, width:9, height:9, borderRadius:5, background:color }} />}
+                        {/* white ring keeps the dot visible on a solid red tile */}
+                        {marked.has(num) && <span style={{ position:"absolute", top:6, right:6, width:9, height:9, borderRadius:5, background:color, boxShadow:"0 0 0 2px #fff" }} />}
                     </button>
                 );
             })}
@@ -243,7 +250,7 @@ function JamReport({ period, jam, jamData, teams, onDismiss }) {
         <div style={{ position:"absolute", left:0, right:0, bottom:68, display:"flex", justifyContent:"center", padding:"0 12px", pointerEvents:"none", zIndex:50 }}>
             <div style={{ pointerEvents:"auto", width:"100%", maxWidth:760, background:C.surface, borderRadius:14, border:`1px solid ${C.border}`, boxShadow:"0 8px 30px rgba(0,0,0,0.18)", overflow:"hidden" }}>
                 <div style={{ height:3, background:C.surfaceHigh }}>
-                    <div style={{ height:"100%", width:`${(remaining/REPORT_SECONDS)*100}%`, background:C.accent, transition:"width 1s linear" }} />
+                    <div style={{ height:"100%", background:C.accent, transformOrigin:"left", transform:`scaleX(${remaining/REPORT_SECONDS})`, transition:"transform 1s linear" }} />
                 </div>
                 <div style={{ padding:"10px 14px 12px", display:"flex", flexDirection:"column", gap:10 }}>
                     <div style={{ display:"flex", alignItems:"center", gap:10 }}>
@@ -336,8 +343,7 @@ function JamHistory({ jams, teams, penaltyCount, fouledOut, onEditPenalty, onRem
     const allJams = [];
     Object.entries(jams).forEach(([p,pj]) =>
         Object.entries(pj).sort(([a],[b])=>parseInt(a)-parseInt(b)).forEach(([j,jd]) => {
-            const hasData = jd.penalties.length>0||["teamA","teamB"].some(tk=>jd.lead?.[tk]||jd.lost?.[tk])||jd.jamEnd||["teamA","teamB"].some(tk=>jd.starPass?.[tk]);
-            if (hasData) allJams.push({ period:parseInt(p), jam:parseInt(j), data:jd });
+            if (jamHasData(jd)) allJams.push({ period:parseInt(p), jam:parseInt(j), data:jd });
         })
     );
     allJams.reverse();
@@ -609,6 +615,8 @@ function GameScreen({ teams: initialTeams, onFinish }) {
     const [sheet, setSheet] = useState(null); // { teamKey, skater, editIndex: number|null }
     const [jamReport, setJamReport] = useState(null);
     const [activeTab, setActiveTab] = useState("wrangling");
+    const [halftime, setHalftime] = usePersisted(KEY("halftime"), false);
+    const [halftimeTab, setHalftimeTab] = useState("skaters");
     const [editingRoster, setEditingRoster] = useState(null);
 
     const currentJam = jams[period]?.[jam]||emptyJam();
@@ -691,17 +699,61 @@ function GameScreen({ teams: initialTeams, onFinish }) {
         setJamReport({ period, jam, jamData:finalJamData });
     };
 
-    const nextPeriod = () => {
-        const msg = period===2 ? "End the game and go to the review?" : "End Period 1 and start Period 2?";
-        if (!window.confirm(msg)) return;
-        if (period===2) { onFinish(jams,teams); return; }
-        setPeriod(2); setJam(1);
+    // End Period 1 → halftime (reversible, so no confirm). The jam on the clock is
+    // finalised like Next Jam does, so the halftime report includes it.
+    const endPeriod1 = () => {
+        if (jamHasData(currentJam) && !currentJam.jamEnd) updateJam(j=>({ ...j, jamEnd:computeAutoJamEnd(j) }));
+        setJamReport(null); setSheet(null); setHalftimeTab("skaters"); setHalftime(true);
+    };
+
+    const startPeriod2 = () => {
+        setHalftime(false); setPeriod(2); setJam(1);
         setJams(prev=>({...prev,2:{1:emptyJam()}}));
+    };
+
+    const endGame = () => {
+        if (!window.confirm("End the game and go to the review?")) return;
+        onFinish(jams,teams);
     };
 
     const dismissReport = useCallback(()=>setJamReport(null), []);
 
     const undoLastPenalty = () => updateJam(j=>({...j,penalties:j.penalties.slice(0,-1)}));
+
+    const history = (
+        <JamHistory jams={jams} teams={teams} penaltyCount={penaltyCount} fouledOut={fouledOut} onEditPenalty={handleEditPenalty} onRemovePenalty={handleRemovePenalty} onEditJamMeta={handleEditJamMeta} onAddPenalty={handleAddPenaltyToJam} />
+    );
+
+    if (halftime) {
+        const jamsPlayed = Object.values(jams[1]||{}).filter(jamHasData).length;
+        return (
+            <div style={{ height:"100dvh", background:C.bg, display:"flex", flexDirection:"column", overflow:"hidden" }}>
+                <div style={{ background:C.surface, borderBottom:`1px solid ${C.border}`, padding:"calc(6px + env(safe-area-inset-top)) 10px 6px", display:"flex", alignItems:"center", gap:8, flexShrink:0 }}>
+                    <div style={{ display:"flex", alignItems:"baseline", gap:10, paddingLeft:4 }}>
+                        <span style={{ fontSize:20, fontWeight:900, color:C.textPrimary, lineHeight:1 }}>Halftime</span>
+                        <span style={{ fontSize:13, color:C.textSecondary }}>P1 · {jamsPlayed} {jamsPlayed===1?"jam":"jams"}</span>
+                    </div>
+                    <div style={{ flex:1 }} />
+                    <SegTabs tabs={[["skaters","Skaters"],["history","Jams"]]} active={halftimeTab} onChange={setHalftimeTab} />
+                    <button style={{ ...btn(), marginLeft:12, background:C.surfaceHigh, color:C.textSecondary, border:`1px solid ${C.border}`, minHeight:44, padding:"0 16px", fontSize:13 }} onClick={()=>setHalftime(false)}>
+                        ← Period 1
+                    </button>
+                </div>
+
+                <div style={{ flex:1, display:"flex", flexDirection:"column", overflow:"hidden" }}>
+                    {halftimeTab==="skaters"
+                        ? <div style={{ flex:1, overflowY:"auto", padding:"16px 20px" }}><SkaterBreakdown jams={jams} teams={teams} showWatch /></div>
+                        : history}
+                </div>
+
+                <div style={{ background:C.surface, borderTop:`1px solid ${C.border}`, padding:"10px 10px calc(10px + env(safe-area-inset-bottom))", flexShrink:0, display:"flex" }}>
+                    <button style={{ ...btn(), flex:1, minHeight:56, fontSize:18, background:C.accent, color:"#fff" }} onClick={startPeriod2}>
+                        Start Period 2 →
+                    </button>
+                </div>
+            </div>
+        );
+    }
 
     return (
         <div style={{ height:"100dvh", background:C.bg, display:"flex", flexDirection:"column", overflow:"hidden" }}>
@@ -714,18 +766,12 @@ function GameScreen({ teams: initialTeams, onFinish }) {
                     <span style={{ fontSize:20, fontWeight:900, color:C.accent, lineHeight:1 }}>{jam}</span>
                 </div>
                 <div style={{ flex:1 }} />
-                <div style={{ display:"flex", background:C.surfaceHigh, borderRadius:8, padding:2, gap:2 }}>
-                    {[["wrangling","🤼 Wrangle"],["history","📋 Jams"]].map(([id,label])=>(
-                        <button key={id} style={{ ...btn(), minHeight:44, padding:"0 16px", fontSize:13, background:activeTab===id?C.surface:"transparent", color:activeTab===id?C.textPrimary:C.textSecondary, boxShadow:activeTab===id?"0 1px 3px rgba(0,0,0,0.1)":undefined }} onClick={()=>setActiveTab(id)}>
-                            {label}
-                        </button>
-                    ))}
-                </div>
+                <SegTabs tabs={[["wrangling","🤼 Wrangle"],["history","📋 Jams"]]} active={activeTab} onChange={setActiveTab} />
                 {currentJam.penalties.length>0 && (
                     <button style={{ ...btn(), background:"none", color:C.danger, fontSize:13, minHeight:44, padding:"0 16px", border:`1px solid ${C.danger}` }} onClick={undoLastPenalty}>↩ Undo</button>
                 )}
-                <button style={{ ...btn(), marginLeft:12, background:period===2?C.danger:C.surfaceHigh, color:period===2?"#fff":C.textSecondary, border:`1px solid ${C.border}`, minHeight:44, padding:"0 16px", fontSize:13 }} onClick={nextPeriod}>
-                    {period===2?"End Game":"Period 2 →"}
+                <button style={{ ...btn(), marginLeft:12, background:period===2?C.danger:C.surfaceHigh, color:period===2?"#fff":C.textSecondary, border:`1px solid ${C.border}`, minHeight:44, padding:"0 16px", fontSize:13 }} onClick={period===2?endGame:endPeriod1}>
+                    {period===2?"End Game":"End Period 1"}
                 </button>
             </div>
 
@@ -744,7 +790,7 @@ function GameScreen({ teams: initialTeams, onFinish }) {
             )}
             {activeTab==="history" && (
                 <div style={{ flex:1, display:"flex", flexDirection:"column", overflow:"hidden" }}>
-                    <JamHistory jams={jams} teams={teams} penaltyCount={penaltyCount} fouledOut={fouledOut} onEditPenalty={handleEditPenalty} onRemovePenalty={handleRemovePenalty} onEditJamMeta={handleEditJamMeta} onAddPenalty={handleAddPenaltyToJam} />
+                    {history}
                 </div>
             )}
             {jamReport && (
@@ -787,6 +833,94 @@ function GameScreen({ teams: initialTeams, onFinish }) {
 }
 
 // ════════════════════════════════════════════════════════════════════════════
+// SKATER BREAKDOWN — penalties per skater per team; used at halftime and in the
+// review's "By Skater" tab. showWatch adds the foul-out watch row (4+ penalties).
+// ════════════════════════════════════════════════════════════════════════════
+const collectPenalties = jams => {
+    const all = [];
+    Object.entries(jams).forEach(([p,pj]) => Object.entries(pj).forEach(([j,jd]) =>
+        jd.penalties.forEach(pen => all.push({ period:parseInt(p), jam:parseInt(j), ...pen }))));
+    return all;
+};
+
+function SkaterBreakdown({ jams, teams, showWatch=false }) {
+    const all = collectPenalties(jams);
+    return (
+        <div style={{ display:"grid", gridTemplateColumns:"1fr 1fr", gap:16, alignItems:"start" }}>
+            {["teamA","teamB"].map(tk => {
+                const tc = teams[tk].color;
+                const bySkater = {};
+                all.filter(p=>p.team===tk).forEach(p => { (bySkater[p.skater] = bySkater[p.skater] || []).push(p); });
+                const skaters = Object.keys(bySkater).sort(alphanumSort);
+                const watch = skaters.filter(s=>bySkater[s].length>=4).sort((a,b)=>bySkater[b].length-bySkater[a].length);
+                const total = all.filter(p=>p.team===tk).length;
+                return (
+                    <div key={tk} style={{ display:"flex", flexDirection:"column", gap:8 }}>
+                        <div style={{ display:"flex", alignItems:"baseline", gap:8, paddingBottom:6, borderBottom:`2px solid ${tc}` }}>
+                            <span style={{ fontSize:15, fontWeight:900, color:tc }}>{teams[tk].name}</span>
+                            <span style={{ fontSize:13, color:C.textSecondary }}>{total} {total===1?"penalty":"penalties"}</span>
+                        </div>
+
+                        {showWatch && watch.length>0 && (
+                            <div style={{ display:"flex", flexDirection:"column", gap:6, paddingBottom:4 }}>
+                                <span style={{ fontSize:11, fontWeight:800, color:C.textSecondary, textTransform:"uppercase", letterSpacing:"0.08em" }}>Foul-out watch</span>
+                                <div style={{ display:"flex", flexWrap:"wrap", gap:6 }}>
+                                    {watch.map(s => {
+                                        const n = bySkater[s].length, lvl = penaltyLevel(n);
+                                        return (
+                                            <span key={s} style={{ display:"flex", alignItems:"baseline", gap:8, padding:"8px 12px", borderRadius:8, background:lvl.fill, border:`2px solid ${lvl.border}`, boxShadow:lvl.heavy?`inset 0 0 0 1px ${lvl.border}`:undefined, color:lvl.fg }}>
+                                                <span style={{ fontSize:18, fontWeight:900 }}>#{s}</span>
+                                                <span style={{ fontSize:13, fontWeight:800 }}>{n>=7?"FOUL OUT":`${n} pen`}</span>
+                                            </span>
+                                        );
+                                    })}
+                                </div>
+                            </div>
+                        )}
+
+                        {skaters.length===0 && <div style={{ fontSize:13, color:C.textSecondary }}>No penalties</div>}
+                        {skaters.map(s => {
+                            const pens = bySkater[s], n = pens.length, lvl = penaltyLevel(n);
+                            return (
+                                <div key={s} style={{ background:C.surface, border:`1px solid ${lvl?lvl.border:C.border}`, borderLeft:`4px solid ${lvl?lvl.border:C.border}`, borderRadius:10, padding:"10px 14px" }}>
+                                    <div style={{ display:"flex", justifyContent:"space-between", alignItems:"center", marginBottom:6 }}>
+                                        <div style={{ display:"flex", gap:8, alignItems:"center" }}>
+                                            <span style={{ fontSize:20, fontWeight:900, color:tc }}>#{s}</span>
+                                            {n>=7 && <span style={{ fontSize:11, fontWeight:800, color:lvl.ink, background:lvl.fill, borderRadius:4, padding:"2px 6px" }}>FOUL OUT</span>}
+                                        </div>
+                                        <span style={{ fontSize:26, fontWeight:900, color:lvl?lvl.ink:C.textPrimary, fontVariantNumeric:"tabular-nums" }}>{n}</span>
+                                    </div>
+                                    <div style={{ display:"flex", flexWrap:"wrap", gap:5 }}>
+                                        {pens.map((p,i)=>(
+                                            <span key={i} style={{ fontSize:12, background:C.surfaceHigh, border:`1px solid ${C.border}`, borderRadius:4, padding:"3px 8px", color:C.textSecondary }}>
+                                                <span style={{ color:C.textPrimary, fontWeight:800 }}>{p.code}</span> P{p.period} J{p.jam}
+                                            </span>
+                                        ))}
+                                    </div>
+                                </div>
+                            );
+                        })}
+                    </div>
+                );
+            })}
+        </div>
+    );
+}
+
+// Segmented tabs used in the game and halftime top bars
+function SegTabs({ tabs, active, onChange }) {
+    return (
+        <div style={{ display:"flex", background:C.surfaceHigh, borderRadius:8, padding:2, gap:2 }}>
+            {tabs.map(([id,label])=>(
+                <button key={id} style={{ ...btn(), minHeight:44, padding:"0 16px", fontSize:13, background:active===id?C.surface:"transparent", color:active===id?C.textPrimary:C.textSecondary, boxShadow:active===id?"0 1px 3px rgba(0,0,0,0.1)":undefined }} onClick={()=>onChange(id)}>
+                    {label}
+                </button>
+            ))}
+        </div>
+    );
+}
+
+// ════════════════════════════════════════════════════════════════════════════
 // REVIEW SCREEN
 // ════════════════════════════════════════════════════════════════════════════
 function ReviewScreen({ jams, teams, onReset }) {
@@ -802,14 +936,7 @@ function ReviewScreen({ jams, teams, onReset }) {
     const teamColor = k => k==="teamA"?teams.teamA.color:teams.teamB.color;
     const teamName  = k => k==="teamA"?teams.teamA.name:teams.teamB.name;
 
-    const allPenalties = [];
-    Object.entries(jams).forEach(([p,pj])=>Object.entries(pj).forEach(([j,jd])=>jd.penalties.forEach(pen=>allPenalties.push({period:parseInt(p),jam:parseInt(j),...pen}))));
-
-    const skaterSummary = { teamA:{}, teamB:{} };
-    allPenalties.forEach(({ skater, team, code, period, jam }) => {
-        if (!skaterSummary[team][skater]) skaterSummary[team][skater]={ skater, team, penalties:[] };
-        skaterSummary[team][skater].penalties.push({ code, period, jam });
-    });
+    const allPenalties = collectPenalties(jams);
 
     const jamEndLabel = v => v==="lead"?"Called Off":v==="2min"?"2 Min":v==="injury"?"Injury":"—";
 
@@ -874,8 +1001,7 @@ function ReviewScreen({ jams, teams, onReset }) {
                     <div style={{ display:"grid", gridTemplateColumns:"1fr 1fr", gap:10 }}>
                         {Object.entries(jams).flatMap(([p,pj])=>
                             Object.entries(pj).sort(([a],[b])=>parseInt(a)-parseInt(b)).map(([j,jd])=>{
-                                const hasData=jd.penalties.length>0||["teamA","teamB"].some(tk=>jd.lead?.[tk]||jd.lost?.[tk])||jd.jamEnd||["teamA","teamB"].some(tk=>jd.starPass?.[tk]);
-                                if (!hasData) return null;
+                                if (!jamHasData(jd)) return null;
                                 return (
                                     <div key={`${p}-${j}`} style={{ background:C.surface, border:`1px solid ${C.border}`, borderRadius:10, padding:"10px 14px" }}>
                                         <div style={{ display:"flex", justifyContent:"space-between", alignItems:"center", marginBottom:8 }}>
@@ -914,47 +1040,7 @@ function ReviewScreen({ jams, teams, onReset }) {
                     </div>
                 )}
 
-                {activeTab==="skaters" && (
-                    <div style={{ display:"grid", gridTemplateColumns:"1fr 1fr", gap:16, alignItems:"start" }}>
-                        {["teamA","teamB"].map(tk=>{
-                            const tc = teamColor(tk);
-                            const skaters = Object.values(skaterSummary[tk]).sort((a,b)=>alphanumSort(a.skater,b.skater));
-                            return (
-                                <div key={tk}>
-                                    <div style={{ fontSize:12, color:tc, fontWeight:800, textTransform:"uppercase", letterSpacing:"0.1em", marginBottom:8, paddingBottom:6, borderBottom:`2px solid ${tc}` }}>
-                                        {teamName(tk)} · {allPenalties.filter(p=>p.team===tk).length}p
-                                    </div>
-                                    <div style={{ display:"flex", flexDirection:"column", gap:8 }}>
-                                        {skaters.length===0 && <div style={{ fontSize:12, color:C.textSecondary, fontStyle:"italic" }}>No penalties</div>}
-                                        {skaters.map(({ skater, penalties }) => {
-                                            const count = penalties.length;
-                                            const isFO = count>=7;
-                                            const borderCol = penaltyBorderColor(count);
-                                            return (
-                                                <div key={skater} style={{ background:C.surface, border:`1px solid ${borderCol}`, borderLeft:`4px solid ${borderCol}`, borderRadius:10, padding:"10px 14px" }}>
-                                                    <div style={{ display:"flex", justifyContent:"space-between", alignItems:"center", marginBottom:6 }}>
-                                                        <div style={{ display:"flex", gap:8, alignItems:"center" }}>
-                                                            <span style={{ fontSize:20, fontWeight:900, color:tc }}>#{skater}</span>
-                                                            {isFO && <span style={{ fontSize:10, fontWeight:800, color:C.foulout, background:`${C.foulout}18`, borderRadius:4, padding:"2px 6px" }}>FOUL OUT</span>}
-                                                        </div>
-                                                        <span style={{ fontSize:26, fontWeight:900, color:count>=4?borderCol:C.textPrimary }}>{count}</span>
-                                                    </div>
-                                                    <div style={{ display:"flex", flexWrap:"wrap", gap:5 }}>
-                                                        {penalties.map((p,i)=>(
-                                                            <span key={i} style={{ fontSize:11, background:C.surfaceHigh, border:`1px solid ${C.border}`, borderRadius:4, padding:"2px 8px", color:C.textSecondary }}>
-                                <span style={{ color:C.textPrimary, fontWeight:700 }}>{p.code}</span> P{p.period}J{p.jam}
-                              </span>
-                                                        ))}
-                                                    </div>
-                                                </div>
-                                            );
-                                        })}
-                                    </div>
-                                </div>
-                            );
-                        })}
-                    </div>
-                )}
+                {activeTab==="skaters" && <SkaterBreakdown jams={jams} teams={teams} />}
             </div>
         </div>
     );
