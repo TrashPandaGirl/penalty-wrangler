@@ -1,6 +1,6 @@
 # Waiting on the user
 
-- [ ] User shares the CRG Scoreboard software and the WFTDA StatsBook (to understand the whole workflow; decides the export format)
+- [x] User shares the CRG Scoreboard software and the WFTDA StatsBook (to understand the whole workflow; decides the export format)
 
 # Roster board prototype (from /ux-critique, 2026-11-28)
 
