@@ -1,21 +1,23 @@
 import { useState, useCallback, useEffect } from "react";
 
+// Codes and calls as printed on the WFTDA StatsBook Penalties sheet (and CRG's wftda2018 list).
+// N = Interference, I = Illegal Procedure — these were swapped before.
 const PENALTY_CODES = [
     { code: "?", label: "Unknown" },
     { code: "A", label: "High Block" },
     { code: "B", label: "Back Block" },
-    { code: "C", label: "Illegal Contact" },
-    { code: "D", label: "Direction" },
+    { code: "C", label: "Illegal Contact", also: "Early/Late Hit · OOP Block" },
+    { code: "D", label: "Direction", also: "Stop Block" },
     { code: "E", label: "Leg Block" },
     { code: "F", label: "Forearm" },
-    { code: "G", label: "Misconduct" },
+    { code: "G", label: "Misconduct", also: "Insubordination" },
     { code: "H", label: "Head Block" },
-    { code: "I", label: "Interference" },
+    { code: "I", label: "Illegal Procedure", also: "Star Pass Violation" },
     { code: "L", label: "Low Block" },
     { code: "M", label: "Multiplayer" },
-    { code: "N", label: "Illegal Procedure" },
-    { code: "P", label: "Illegal Position" },
-    { code: "X", label: "Cut" },
+    { code: "N", label: "Interference", also: "Delay of Game" },
+    { code: "P", label: "Illegal Position", also: "Destruction · OOB · Failure to…" },
+    { code: "X", label: "Cut", also: "Illegal Re-entry" },
 ];
 
 const alphanumSort = (a, b) => a.toString().localeCompare(b.toString());
@@ -159,7 +161,7 @@ function SetupScreen({ onStart }) {
 function CodeGrid({ currentCode, onSelect }) {
     return (
         <div style={{ display:"grid", gridTemplateColumns:"repeat(5, 1fr)", gap:8 }}>
-            {PENALTY_CODES.map(({ code, label }) => {
+            {PENALTY_CODES.map(({ code, label, also }) => {
                 const active = currentCode===code;
                 return (
                     <button key={code}
@@ -167,6 +169,7 @@ function CodeGrid({ currentCode, onSelect }) {
                             onClick={()=>onSelect(code)}>
                         <span style={{ fontSize:24, fontWeight:900, lineHeight:1 }}>{code}</span>
                         <span style={{ fontSize:11, color:active?"rgba(255,255,255,0.8)":C.textSecondary, lineHeight:1.2, textAlign:"center" }}>{label}</span>
+                        {also && <span style={{ fontSize:10, color:active?"rgba(255,255,255,0.7)":C.textSecondary, opacity:0.85, lineHeight:1.2, textAlign:"center" }}>{also}</span>}
                     </button>
                 );
             })}
